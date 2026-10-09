@@ -16,6 +16,8 @@
 
 ## 1. 当前结论
 
+`fs configure` 已提供可选资料库、精确更新时间和仅目录条件，节点配置与 dry-run 在同一行锁事务中校验；`fs browse` 返回 `builtInType/archiveMode`。见 [节点元数据契约](../architecture/node-metadata-contract.md)。
+
 `of` CLI 已从最小可用进入持续扩展阶段。当前重点不是重做框架，而是在保持命令契约稳定的前提下补齐路径体验、发布安装和未来知识库命令域。
 
 ## 2. 里程碑

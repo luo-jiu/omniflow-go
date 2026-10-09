@@ -59,9 +59,12 @@ type searchNodesRequest struct {
 }
 
 type updateNodeRequest struct {
-	BuiltInType *string `json:"builtInType"`
-	ArchiveMode *int    `json:"archiveMode"`
-	ViewMeta    *string `json:"viewMeta"`
+	LibraryID         *uint64 `json:"libraryId" binding:"omitempty,gt=0,lte=9223372036854775807"`
+	ExpectedUpdatedAt *string `json:"expectedUpdatedAt"`
+	RequireDirectory  bool    `json:"requireDirectory"`
+	BuiltInType       *string `json:"builtInType"`
+	ArchiveMode       *int    `json:"archiveMode"`
+	ViewMeta          *string `json:"viewMeta"`
 }
 
 type renameNodeRequest struct {

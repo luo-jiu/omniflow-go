@@ -60,12 +60,16 @@ type CreateNodeCommand struct {
 	DryRun         bool
 }
 
+// UpdateNodeCommand 保持部分更新兼容，并允许调用方声明库、版本和目录约束。
 type UpdateNodeCommand struct {
-	Actor       actor.Actor
-	BuiltInType *string
-	ArchiveMode *int
-	ViewMeta    *string
-	DryRun      bool
+	Actor             actor.Actor
+	LibraryID         uint64
+	ExpectedUpdatedAt *string
+	RequireDirectory  bool
+	BuiltInType       *string
+	ArchiveMode       *int
+	ViewMeta          *string
+	DryRun            bool
 }
 
 type RenameNodeCommand struct {
@@ -513,146 +517,6 @@ func (u *NodeUseCase) enrichStorageMetadata(row domainnode.Node) domainnode.Node
 		row.StorageBucket = strings.TrimSpace(pcfg.Bucket)
 	}
 	return row
-}
-
-func (u *NodeUseCase) Update(ctx context.Context, nodeID uint64, cmd UpdateNodeCommand) error {
-	if err := u.ensureNodesConfigured(); err != nil {
-		return err
-	}
-
-	if nodeID == 0 {
-		return fmt.Errorf("%w: node id is required", ErrInvalidArgument)
-	}
-
-	node, err := u.GetNodeDetail(ctx, cmd.Actor, nodeID)
-	if err != nil {
-		return err
-	}
-	if err := u.AuthorizeMutation(ctx, cmd.Actor, node.LibraryID); err != nil {
-		return err
-	}
-
-	updates := map[string]any{}
-	if cmd.BuiltInType != nil {
-		builtInType := strings.TrimSpace(*cmd.BuiltInType)
-		if builtInType == "" {
-			builtInType = strings.TrimSpace(node.BuiltInType)
-			if builtInType == "" {
-				builtInType = "DEF"
-			}
-		} else {
-			builtInType = strings.ToUpper(builtInType)
-		}
-		if (builtInType == "AUDIO" || builtInType == "VIDEO" || builtInType == "GALLERY") &&
-			node.Type != domainnode.TypeDirectory {
-			return fmt.Errorf("%w: %s built-in type only supports directories", ErrInvalidArgument, builtInType)
-		}
-		updates["built_in_type"] = builtInType
-	}
-	if cmd.ArchiveMode != nil {
-		if *cmd.ArchiveMode != 0 && *cmd.ArchiveMode != 1 {
-			return fmt.Errorf("%w: archive mode only supports 0 or 1", ErrInvalidArgument)
-		}
-		updates["archive_mode"] = (*cmd.ArchiveMode == 1)
-	}
-	if cmd.ViewMeta != nil {
-		viewMeta := strings.TrimSpace(*cmd.ViewMeta)
-		if viewMeta == "" {
-			viewMeta = "{}"
-		}
-		if !json.Valid([]byte(viewMeta)) {
-			return fmt.Errorf("%w: viewMeta must be valid json", ErrInvalidArgument)
-		}
-		updates["view_meta"] = viewMeta
-	}
-	if len(updates) == 0 {
-		return nil
-	}
-
-	nextViewMeta := node.ViewMeta
-	var nextTagIDs []uint64
-	shouldSyncTagRel := false
-	if updatedViewMeta, ok := updates["view_meta"].(string); ok {
-		nextViewMeta = updatedViewMeta
-		tagIDs, hasTagIDs, err := extractViewMetaTagIDs(updatedViewMeta)
-		if err != nil {
-			return err
-		}
-		nextTagIDs = tagIDs
-		shouldSyncTagRel = hasTagIDs
-	}
-
-	normalizedNextBuiltInType := strings.TrimSpace(node.BuiltInType)
-	if cmd.BuiltInType != nil {
-		normalizedNextBuiltInType = strings.ToUpper(strings.TrimSpace(*cmd.BuiltInType))
-		if normalizedNextBuiltInType == "" {
-			normalizedNextBuiltInType = strings.TrimSpace(node.BuiltInType)
-			if normalizedNextBuiltInType == "" {
-				normalizedNextBuiltInType = "DEF"
-			}
-		}
-	}
-
-	updates["updated_at"] = time.Now().UTC()
-
-	ownerUserID := uint64(0)
-	if shouldSyncTagRel {
-		var err error
-		ownerUserID, err = actorIDToUint64(cmd.Actor)
-		if err != nil {
-			return err
-		}
-	}
-
-	ok := false
-	err = u.withinMutationTx(ctx, cmd.DryRun, func(txCtx context.Context) error {
-		updated, updateErr := u.nodes.UpdateNodeFields(txCtx, nodeID, node.LibraryID, updates)
-		if updateErr != nil {
-			return updateErr
-		}
-		ok = updated
-		if !ok || !shouldSyncTagRel {
-			return nil
-		}
-		return u.nodes.ReplaceNodeTagIDs(txCtx, node.LibraryID, nodeID, ownerUserID, nextTagIDs)
-	})
-	if err != nil {
-		if errors.Is(err, repository.ErrInvalidState) {
-			return fmt.Errorf("%w: invalid node update request", ErrInvalidArgument)
-		}
-		return err
-	}
-	if !ok {
-		return ErrNotFound
-	}
-
-	if !cmd.DryRun && node.Type == domainnode.TypeDirectory && cmd.BuiltInType != nil {
-		if normalizedBuiltIn := normalizeArchiveCardBuiltInType(normalizedNextBuiltInType); normalizedBuiltIn != "" {
-			_ = u.warmupArchiveCoverMetaForNodes(ctx, node.LibraryID, normalizedBuiltIn, []ArchiveCardItem{
-				{
-					ID:       node.ID,
-					ViewMeta: nextViewMeta,
-				},
-			})
-		}
-	}
-
-	_ = u.writeAudit(ctx, cmd.Actor, "node.update", true, map[string]any{
-		"node_id":    nodeID,
-		"library_id": node.LibraryID,
-		"mode":       resolveMutationMode(cmd.DryRun),
-		"dry_run":    cmd.DryRun,
-	})
-	slog.InfoContext(ctx, "node.updated",
-		"node_id", nodeID,
-		"library_id", node.LibraryID,
-		"has_built_in_type", cmd.BuiltInType != nil,
-		"has_archive_mode", cmd.ArchiveMode != nil,
-		"has_view_meta", cmd.ViewMeta != nil,
-		"mode", resolveMutationMode(cmd.DryRun),
-		"dry_run", cmd.DryRun,
-	)
-	return nil
 }
 
 func (u *NodeUseCase) Rename(ctx context.Context, nodeID uint64, cmd RenameNodeCommand) error {

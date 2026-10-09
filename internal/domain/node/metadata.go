@@ -29,6 +29,8 @@ type MetadataEntry struct {
 	FileSize             int64  `json:"fileSize"`
 	StorageProvider      string `json:"storageProvider,omitempty"`
 	StorageProviderLabel string `json:"storageProviderLabel,omitempty"`
+	BuiltInType          string `json:"builtInType"`
+	ArchiveMode          int    `json:"archiveMode"`
 	UpdatedAt            string `json:"updatedAt,omitempty"`
 }
 

@@ -153,6 +153,18 @@ func (r *NodeRepository) LockSiblingNameScope(ctx context.Context, libraryID, pa
 	return r.dbWithContext(ctx).Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", scope).Error
 }
 
+// LockNodeForUpdate 锁定当前库未删除节点，调用方必须持有事务。
+func (r *NodeRepository) LockNodeForUpdate(ctx context.Context, nodeID, libraryID uint64) (domainnode.Node, error) {
+	q := r.query(ctx)
+	row, err := q.Node.WithContext(ctx).
+		Where(q.Node.ID.Eq(toPGInt64(nodeID)), q.Node.LibraryID.Eq(toPGInt64(libraryID))).
+		Clauses(clause.Locking{Strength: "UPDATE"}).First()
+	if err != nil {
+		return domainnode.Node{}, mapDBError(err)
+	}
+	return toDomainNodeModel(row), nil
+}
+
 // UpdateNodeFields 更新节点元数据字段。
 func (r *NodeRepository) UpdateNodeFields(ctx context.Context, nodeID, libraryID uint64, updates map[string]any) (bool, error) {
 	q := r.query(ctx)

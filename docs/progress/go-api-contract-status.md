@@ -1,5 +1,7 @@
 # Go API 契约状态摘要
 
+节点 `PUT /api/v1/nodes/:nodeId` 已增加可选 `libraryId / expectedUpdatedAt / requireDirectory` 条件，并在行锁事务内校验最终资源配置；`metadata/query` 返回 `builtInType/archiveMode`。旧字段必填规则与成功响应保持兼容，CLI 对应 `fs configure` 可选条件。见 [节点元数据契约](../architecture/node-metadata-contract.md)。
+
 新增 GET/PATCH `/api/v1/nodes/:nodeId/tags`：正式标签关系读取与原子增删，支持 dryRun，见 [节点标签增量契约](../architecture/node-tag-delta.md)。
 
 新增条件文本保存 `PUT /api/v1/nodes/:nodeId/content/conditional`，CLI 对应 `of fs write`。详见 [文件内容条件写入](../architecture/conditional-file-write.md)。

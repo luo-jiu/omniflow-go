@@ -35,7 +35,8 @@ func metadataEntry(node domainnode.Node, path string) domainnode.MetadataEntry {
 	}
 	entry := domainnode.MetadataEntry{ID: node.ID, LibraryID: node.LibraryID, ParentID: node.ParentID,
 		Name: node.Name, Type: node.Type, Path: path, Ext: node.Ext, MIMEType: node.MIMEType,
-		FileSize: node.FileSize, StorageProvider: node.StorageProvider, StorageProviderLabel: node.StorageProviderLabel}
+		FileSize: node.FileSize, StorageProvider: node.StorageProvider, StorageProviderLabel: node.StorageProviderLabel,
+		BuiltInType: node.BuiltInType, ArchiveMode: node.ArchiveMode}
 	if !node.UpdatedAt.IsZero() {
 		entry.UpdatedAt = node.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}

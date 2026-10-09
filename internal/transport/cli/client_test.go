@@ -16,6 +16,7 @@ func TestUpdateNode(t *testing.T) {
 
 	builtInType := "COMIC"
 	archiveMode := 1
+	expected := "2026-10-01T00:00:00.123456Z"
 	viewMeta := `{"pageMode":"double"}`
 	client := NewClient("http://example.test", "tester", "token-123")
 	client.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -39,6 +40,9 @@ func TestUpdateNode(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request body: %v", err)
 		}
+		if body["libraryId"] != float64(3) || body["expectedUpdatedAt"] != expected || body["requireDirectory"] != true {
+			t.Fatalf("missing conditions: %#v", body)
+		}
 		if body["builtInType"] != "COMIC" {
 			t.Fatalf("expected builtInType=COMIC, got %#v", body["builtInType"])
 		}
@@ -59,9 +63,12 @@ func TestUpdateNode(t *testing.T) {
 	})
 
 	err := client.UpdateNode(context.Background(), 123, UpdateNodeRequest{
-		BuiltInType: &builtInType,
-		ArchiveMode: &archiveMode,
-		ViewMeta:    &viewMeta,
+		LibraryID:         3,
+		ExpectedUpdatedAt: &expected,
+		RequireDirectory:  true,
+		BuiltInType:       &builtInType,
+		ArchiveMode:       &archiveMode,
+		ViewMeta:          &viewMeta,
 	}, true)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)

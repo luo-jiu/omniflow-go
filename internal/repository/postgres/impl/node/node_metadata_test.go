@@ -8,6 +8,7 @@ import (
 	pgmodel "omniflow-go/internal/repository/postgres/model"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMetadataQueryUsesBoundedScopedSQL(t *testing.T) {
@@ -34,5 +35,23 @@ func TestMetadataProjectionOmitsStorageSecretsAndBuildsFilePath(t *testing.T) {
 	data, _ := json.Marshal(entry)
 	if entry.Path != "/Videos/video.mp4" || strings.Contains(string(data), "private") {
 		t.Fatalf("unsafe or invalid metadata: %s", data)
+	}
+}
+
+func TestMetadataProjectionIncludesResourceConfigurationAndPreciseVersion(t *testing.T) {
+	stamp := time.Date(2026, 10, 1, 1, 2, 3, 123456000, time.UTC)
+	for _, mode := range []int{0, 1} {
+		entry := metadataEntry(domainnode.Node{ID: 9, Type: domainnode.TypeDirectory, BuiltInType: "ASMR", ArchiveMode: mode, UpdatedAt: stamp}, "/ASMR")
+		body, err := json.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(body, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if fields["builtInType"] != "ASMR" || fields["archiveMode"] != float64(mode) || fields["updatedAt"] != "2026-10-01T01:02:03.123456Z" {
+			t.Fatalf("configuration/version projection lost precision or zero: %s", body)
+		}
 	}
 }

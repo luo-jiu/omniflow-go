@@ -69,7 +69,7 @@
   - `of resource-monitor sample [--library-id <id>] [--dry-run] [--json]`：显式采集全局或资料库范围的资源监测样本。`--dry-run` 返回预览但不写入 `resource_monitor_samples`。
 - 路径演进策略：写命令保持 `id` 参数兼容，同时逐步增加 `path` 参数入口。
 
-`of fs configure` 用于非交互配置 viewer 测试夹具：
+`of fs configure` 用于非交互配置资源类型、归档模式和 viewer 测试夹具：
 
 ```bash
 of fs configure --node-id 123 --built-in-type COMIC --archive-mode 1 \
@@ -79,7 +79,10 @@ of fs configure --node-id 123 --built-in-type COMIC --archive-mode 1 \
 - `--built-in-type`、`--archive-mode`、`--view-meta` 至少提供一项。
 - 未提供的字段不会出现在请求体中，不会覆盖节点现值。
 - `--archive-mode` 只接受 `0` 或 `1`；`--view-meta` 必须是合法 JSON 对象，空字符串、数组和 `null` 都会失败。
-- 写入前可先用 `--dry-run` 运行同一校验链路。
+- 可选 `--library-id <id>` 限定目标库，`--require-directory` 拒绝文件目标。
+- 可选 `--expected-updated-at <timestamp>` 原样传入 `fs browse --mode node --json` 的 `updatedAt`（保留微秒），陈旧状态返回 `409`；省略时维持旧调用方式。
+- 设置 `DEF` 自动关闭归档；显式 `DEF + archive-mode=1`、文件归档和未知类型会失败。目录根没有额外限制。
+- 写入前可先用 `--dry-run` 运行同一校验链路；条件与写入在节点行锁内完成，dry-run 回滚且不预热封面。详见 [节点元数据契约](../../docs/architecture/node-metadata-contract.md)。
 
 ## 4. 错误与退出码约定
 

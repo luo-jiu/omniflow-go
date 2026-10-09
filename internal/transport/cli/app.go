@@ -329,9 +329,12 @@ func (a *App) buildCommandTree() *command {
 	fs.Children["configure"] = &command{
 		Name:    "configure",
 		Summary: "Configure node viewer metadata",
-		Usage:   "of fs configure --node-id <id> [--built-in-type <type>] [--archive-mode <0|1>] [--view-meta <json>] [--base-url <url>] [--dry-run] [--json]",
+		Usage:   "of fs configure --node-id <id> [--library-id <id>] [--expected-updated-at <timestamp>] [--require-directory] [--built-in-type <type>] [--archive-mode <0|1>] [--view-meta <json>] [--base-url <url>] [--dry-run] [--json]",
 		Flags: []string{
 			"--node-id <id>        target node id (required)",
+			"--library-id <id>     optional target library scope",
+			"--expected-updated-at <timestamp>  exact RFC3339 updatedAt condition",
+			"--require-directory   reject non-directory targets",
 			"--built-in-type <t>   built-in viewer type",
 			"--archive-mode <0|1>  archive mode",
 			"--view-meta <json>    view metadata JSON object",
@@ -341,6 +344,7 @@ func (a *App) buildCommandTree() *command {
 		},
 		Examples: []string{
 			"of fs configure --node-id 123 --built-in-type COMIC",
+			"of fs configure --node-id 123 --library-id 3 --expected-updated-at 2026-10-01T00:00:00.123456Z --require-directory --built-in-type COMIC --archive-mode 1 --dry-run --json",
 			"of fs configure --node-id 123 --archive-mode 1 --view-meta '{\"pageMode\":\"double\"}'",
 			"of fs configure --node-id 123 --built-in-type ASMR --dry-run --json",
 		},

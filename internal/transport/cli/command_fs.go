@@ -158,15 +158,21 @@ func (a *App) runFSConfigure(args []string) error {
 	fs := a.newFlagSet("fs configure")
 
 	var (
-		baseURL     string
-		nodeID      uint64
-		builtInType string
-		archiveMode string
-		viewMeta    string
-		dryRun      bool
-		jsonOut     bool
+		baseURL           string
+		libraryID         uint64
+		expectedUpdatedAt string
+		requireDirectory  bool
+		nodeID            uint64
+		builtInType       string
+		archiveMode       string
+		viewMeta          string
+		dryRun            bool
+		jsonOut           bool
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
+	fs.Uint64Var(&libraryID, "library-id", 0, "optional target library scope")
+	fs.StringVar(&expectedUpdatedAt, "expected-updated-at", "", "expected RFC3339 node updatedAt, preserved verbatim")
+	fs.BoolVar(&requireDirectory, "require-directory", false, "reject non-directory targets")
 	fs.Uint64Var(&nodeID, "node-id", 0, "target node id (required)")
 	fs.StringVar(&builtInType, "built-in-type", "", "built-in viewer type")
 	fs.StringVar(&archiveMode, "archive-mode", "", "archive mode: 0 or 1")
@@ -191,7 +197,17 @@ func (a *App) runFSConfigure(args []string) error {
 		return errors.New("at least one of `--built-in-type`, `--archive-mode`, or `--view-meta` is required")
 	}
 
-	request := UpdateNodeRequest{}
+	request := UpdateNodeRequest{LibraryID: libraryID, RequireDirectory: requireDirectory}
+	if provided["library-id"] && libraryID == 0 {
+		return errors.New("`--library-id` must be positive")
+	}
+	if provided["expected-updated-at"] {
+		parsed, err := time.Parse(time.RFC3339Nano, expectedUpdatedAt)
+		if err != nil || parsed.IsZero() {
+			return errors.New("`--expected-updated-at` must be an RFC3339 timestamp")
+		}
+		request.ExpectedUpdatedAt = &expectedUpdatedAt
+	}
 	result := map[string]any{
 		"dryRun": dryRun,
 		"ok":     true,

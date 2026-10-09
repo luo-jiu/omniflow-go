@@ -220,9 +220,12 @@ type RenameNodeRequest struct {
 }
 
 type UpdateNodeRequest struct {
-	BuiltInType *string `json:"builtInType,omitempty"`
-	ArchiveMode *int    `json:"archiveMode,omitempty"`
-	ViewMeta    *string `json:"viewMeta,omitempty"`
+	LibraryID         uint64  `json:"libraryId,omitempty"`
+	ExpectedUpdatedAt *string `json:"expectedUpdatedAt,omitempty"`
+	RequireDirectory  bool    `json:"requireDirectory,omitempty"`
+	BuiltInType       *string `json:"builtInType,omitempty"`
+	ArchiveMode       *int    `json:"archiveMode,omitempty"`
+	ViewMeta          *string `json:"viewMeta,omitempty"`
 }
 
 type MoveNodeBatchItemRequest struct {

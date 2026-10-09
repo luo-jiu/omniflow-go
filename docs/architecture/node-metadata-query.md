@@ -27,7 +27,7 @@
 
 root / node 不接受筛选或游标，目录与子树范围必须属于当前资料库。非法参数映射现有参数错误，缺失节点映射 404，权限错误沿用原有读权限语义。
 
-`data` 包含 `root`、`entries`、`hasMore`、可选 `nextCursor`。节点字段为 `id/libraryId/parentId/name/type/path/ext/mimeType/fileSize/storageProvider/storageProviderLabel/updatedAt`，可选字段省略；不返回对象键、endpoint、bucket、viewMeta 或凭据。根路径为 `/`，不包含资料库显示名；文件路径补足扩展名。损坏或缺失祖先链时不提供 path，不虚构位置。
+`data` 包含 `root`、`entries`、`hasMore`、可选 `nextCursor`。节点字段为 `id/libraryId/parentId/name/type/path/ext/mimeType/fileSize/storageProvider/storageProviderLabel/builtInType/archiveMode/updatedAt`，`builtInType` 与 `archiveMode` 始终返回，后者为 `0/1`；`updatedAt` 保留 RFC3339Nano 精度，可作为节点配置的版本条件。其他可选字段省略；不返回对象键、endpoint、bucket、viewMeta 或凭据。根路径为 `/`，不包含资料库显示名；文件路径补足扩展名。损坏或缺失祖先链时不提供 path，不虚构位置。
 
 ## 分页与实现边界
 

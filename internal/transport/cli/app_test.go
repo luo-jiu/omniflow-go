@@ -514,6 +514,16 @@ func TestRunFSConfigureValidation(t *testing.T) {
 		want string
 	}{
 		{
+			name: "rejects zero library",
+			args: []string{"fs", "configure", "--node-id", "123", "--built-in-type", "COMIC", "--library-id", "0"},
+			want: "`--library-id` must be positive",
+		},
+		{
+			name: "rejects invalid version",
+			args: []string{"fs", "configure", "--node-id", "123", "--built-in-type", "COMIC", "--expected-updated-at", "today"},
+			want: "`--expected-updated-at` must be an RFC3339 timestamp",
+		},
+		{
 			name: "requires node id",
 			args: []string{"fs", "configure", "--built-in-type", "COMIC"},
 			want: "`--node-id` is required",
@@ -1018,6 +1028,9 @@ func TestRunFSConfigureSuccessJSON(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request body: %v", err)
 		}
+		if body["libraryId"] != float64(3) || body["expectedUpdatedAt"] != "2026-10-01T00:00:00.123456Z" || body["requireDirectory"] != true {
+			t.Fatalf("missing conditions: %#v", body)
+		}
 		if body["builtInType"] != "COMIC" || body["archiveMode"] != float64(1) {
 			t.Fatalf("unexpected configure body: %#v", body)
 		}
@@ -1041,6 +1054,9 @@ func TestRunFSConfigureSuccessJSON(t *testing.T) {
 		"fs", "configure",
 		"--base-url", "http://example.test",
 		"--node-id", "123",
+		"--library-id", "3",
+		"--expected-updated-at", "2026-10-01T00:00:00.123456Z",
+		"--require-directory",
 		"--built-in-type", "comic",
 		"--archive-mode", "1",
 		"--view-meta", `{"pageMode":"double"}`,

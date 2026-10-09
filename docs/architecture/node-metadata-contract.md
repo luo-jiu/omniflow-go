@@ -12,7 +12,7 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 
 - 文件固有元数据写入 `__omniflowNodeMetadataV1`
 - viewer 状态继续写入 `__omniflowViewerStateV1`
-- 业务标签的正式关系表是 `node_tag_rel`；旧顶层字段 `tagIds` 暂时保持兼容，节点更新时会同步到关系表
+- 业务标签的正式关系表是 `node_tag_rel`；旧顶层字段 `tagIds` 只作为兼容投影。普通节点更新忽略传入的 tagIds 并保留当前投影，主动增删必须使用节点标签 PATCH 接口
 
 ## 2. 背景
 
@@ -117,6 +117,20 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 该接口仍允许前端整体更新 `viewMeta`，但前端写入时必须保留未知 key，不能覆盖 `__omniflowNodeMetadataV1` 或其它 viewer 状态。
 
 ## 5. 实现约束
+
+节点类型配置可在同一请求中更新 `builtInType` 与 `archiveMode`，省略的字段保持现值。允许类型为 `DEF / COMIC / ASMR / VIDEO / AUDIO / GALLERY`，大小写统一为大写；空类型沿用现值的历史语义。设置回 `DEF` 自动关闭归档，显式提交 `DEF + archiveMode=1` 返回 `400`。归档只允许非 `DEF` 目录；`AUDIO / VIDEO / GALLERY` 仅允许目录，历史 `COMIC / ASMR` 非归档文件保持兼容。仅更新 `viewMeta` 不重新拒绝已有的历史类型组合。
+
+自动整理或脚本可选传入以下约束，旧调用方无须补字段：
+
+| 字段 | 规则 |
+|---|---|
+| `libraryId` | 正整数；目标必须是本库未删除节点，不匹配返回 `404` |
+| `expectedUpdatedAt` | `metadata/query` 返回的原始 RFC3339 / RFC3339Nano 字符串；保留微秒精度，不通过 JavaScript Date 重新格式化；不匹配返回 `409` |
+| `requireDirectory` | `true` 时仅接受目录，否则 `400`；不额外禁止资料库根目录 |
+
+条件检查、最终组合校验、节点更新和兼容标签同步均在同一事务的节点行锁内完成。`dryRun=true` 使用同一链路并回滚；不触发归档封面预热。普通成功响应仍为 `data:null`，dry-run 仍返回既有模式标记。网络或提交错误不能当作已失败未写入，调用方应重新查询节点核对，不自动重放旧条件请求。
+
+CLI `of fs configure` 同步提供 `--library-id`、`--expected-updated-at`、`--require-directory`；内置 Agent 可使用同一 HTTP 契约，不另设绕过权限的更新通道。
 
 - `transport/http` 不解析元数据 JSON，只负责透传 usecase 结果。
 - `usecase` 负责命名空间解析、兼容旧 key、best-effort warmup 和审计/日志。

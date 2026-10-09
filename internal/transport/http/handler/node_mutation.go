@@ -38,12 +38,19 @@ func (h *NodeHandler) UpdateNode(ctx *gin.Context) {
 		builtInPtr = &trimmed
 	}
 
+	libraryID := uint64(0)
+	if req.LibraryID != nil {
+		libraryID = *req.LibraryID
+	}
 	if err := h.nodeUseCase.Update(ctx.Request.Context(), uri.NodeID, usecase.UpdateNodeCommand{
-		Actor:       actorFromContext(ctx),
-		BuiltInType: builtInPtr,
-		ArchiveMode: req.ArchiveMode,
-		ViewMeta:    req.ViewMeta,
-		DryRun:      dryRun,
+		Actor:             actorFromContext(ctx),
+		LibraryID:         libraryID,
+		ExpectedUpdatedAt: req.ExpectedUpdatedAt,
+		RequireDirectory:  req.RequireDirectory,
+		BuiltInType:       builtInPtr,
+		ArchiveMode:       req.ArchiveMode,
+		ViewMeta:          req.ViewMeta,
+		DryRun:            dryRun,
 	}); err != nil {
 		HandleUseCaseError(ctx, err)
 		return
