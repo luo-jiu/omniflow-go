@@ -65,6 +65,14 @@ func normalizeArchiveCardKind(input string) string {
 	return "media"
 }
 
+func shouldWarmupArchiveMediaDuration(builtInType string, mediaNodeID uint64, durationSeconds float64) bool {
+	normalizedType := normalizeArchiveCardBuiltInType(builtInType)
+	if normalizedType != "VIDEO" && normalizedType != "AUDIO" {
+		return false
+	}
+	return mediaNodeID > 0 && durationSeconds <= 0
+}
+
 func normalizeArchiveCardOffset(value int) int {
 	if value < 0 {
 		return 0
@@ -145,10 +153,9 @@ func (u *NodeUseCase) ListArchiveCards(
 			missingParentIDs = append(missingParentIDs, unit.ID)
 		}
 		durationSeconds := resolveNodeMediaDurationFromMeta(unit.MediaViewMeta)
-		if builtInType == "VIDEO" && unit.MediaNodeID > 0 && durationSeconds <= 0 {
+		if shouldWarmupArchiveMediaDuration(builtInType, unit.MediaNodeID, durationSeconds) {
 			missingDurationCandidates = append(missingDurationCandidates, archiveMediaDurationWarmupCandidate{
 				MediaNodeID: unit.MediaNodeID,
-				ViewMeta:    unit.MediaViewMeta,
 			})
 		}
 		items = append(items, ArchiveCardItem{
@@ -183,7 +190,7 @@ func (u *NodeUseCase) ListArchiveCards(
 
 	// Best-effort warmup to avoid next-round cover scans for comic/asmr archive cards.
 	_ = u.warmupArchiveCoverMetaForNodes(ctx, query.LibraryID, builtInType, items)
-	if builtInType == "VIDEO" && len(missingDurationCandidates) > 0 {
+	if len(missingDurationCandidates) > 0 {
 		u.scheduleArchiveMediaDurationWarmup(ctx, query.LibraryID, missingDurationCandidates)
 	}
 

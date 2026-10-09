@@ -46,6 +46,34 @@ func TestNormalizeArchiveCardKind(t *testing.T) {
 	}
 }
 
+func TestShouldWarmupArchiveMediaDuration(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		builtInType    string
+		mediaNodeID    uint64
+		durationSecond float64
+		want           bool
+	}{
+		{name: "missing video duration", builtInType: "VIDEO", mediaNodeID: 1, want: true},
+		{name: "missing audio duration", builtInType: "AUDIO", mediaNodeID: 2, want: true},
+		{name: "known audio duration", builtInType: "AUDIO", mediaNodeID: 2, durationSecond: 95.25, want: false},
+		{name: "unsupported media type", builtInType: "COMIC", mediaNodeID: 3, want: false},
+		{name: "missing media node", builtInType: "AUDIO", want: false},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := shouldWarmupArchiveMediaDuration(tc.builtInType, tc.mediaNodeID, tc.durationSecond); got != tc.want {
+				t.Fatalf("shouldWarmupArchiveMediaDuration(%q, %d, %v) = %t, want %t", tc.builtInType, tc.mediaNodeID, tc.durationSecond, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestResolveArchiveCoverNodeIDFromMetaSupportsVideoTopLevelCover(t *testing.T) {
 	t.Parallel()
 

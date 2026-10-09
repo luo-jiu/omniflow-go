@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"omniflow-go/internal/repository"
 )
 
 const (
@@ -74,7 +76,6 @@ func (u *NodeUseCase) warmupArchiveCoverMetaForNodes(
 
 type archiveMediaDurationWarmupCandidate struct {
 	MediaNodeID uint64
-	ViewMeta    string
 }
 
 func resolveFFProbePath() (string, bool) {
@@ -180,10 +181,8 @@ func (u *NodeUseCase) warmupArchiveMediaDurationForCards(
 	}
 
 	nodeIDs := make([]uint64, 0, len(unique))
-	viewMetaByMediaID := make(map[uint64]string, len(unique))
 	for _, candidate := range unique {
 		nodeIDs = append(nodeIDs, candidate.MediaNodeID)
-		viewMetaByMediaID[candidate.MediaNodeID] = candidate.ViewMeta
 	}
 
 	storageInfos, err := u.nodes.ListStorageInfoByNodeIDs(ctx, libraryID, nodeIDs)
@@ -232,20 +231,40 @@ func (u *NodeUseCase) warmupArchiveMediaDurationForCards(
 			continue
 		}
 
-		nextViewMeta, changed := applyNodeMediaDurationToMeta(viewMetaByMediaID[mediaNodeID], duration)
-		if changed {
-			_, updateErr := u.nodes.UpdateNodeFields(ctx, mediaNodeID, libraryID, map[string]any{
-				"view_meta":  nextViewMeta,
-				"updated_at": time.Now().UTC(),
-			})
-			if updateErr != nil {
-				slog.WarnContext(ctx, "node.archive.media_duration.persist_failed",
-					"library_id", libraryID,
-					"media_node_id", mediaNodeID,
-					"error", updateErr,
-				)
-				continue
-			}
+		if err := u.persistArchiveMediaDuration(ctx, libraryID, mediaNodeID, duration); err != nil {
+			slog.WarnContext(ctx, "node.archive.media_duration.persist_failed",
+				"library_id", libraryID,
+				"media_node_id", mediaNodeID,
+				"error", err,
+			)
 		}
 	}
+}
+
+// persistArchiveMediaDuration 在探测结束后锁定节点并合并最新 metadata，避免覆盖期间的用户修改。
+func (u *NodeUseCase) persistArchiveMediaDuration(ctx context.Context, libraryID, nodeID uint64, duration float64) error {
+	if u.tx == nil {
+		return fmt.Errorf("media duration warmup requires transaction manager")
+	}
+	return u.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		node, err := u.nodes.LockNodeForUpdate(txCtx, nodeID, libraryID)
+		if err != nil {
+			return err
+		}
+		// 其他请求已补齐时长时保留其结果；本链路只补缺失值。
+		if resolveNodeMediaDurationFromMeta(node.ViewMeta) > 0 {
+			return nil
+		}
+		nextViewMeta, changed := applyNodeMediaDurationToMeta(node.ViewMeta, duration)
+		if !changed {
+			return nil
+		}
+		updated, err := u.nodes.UpdateNodeFields(txCtx, nodeID, libraryID, map[string]any{
+			"view_meta": nextViewMeta, "updated_at": time.Now().UTC(),
+		})
+		if err == nil && !updated {
+			return repository.ErrNotFound
+		}
+		return err
+	})
 }

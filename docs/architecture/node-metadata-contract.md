@@ -41,7 +41,7 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 规则：
 
 - `durationSeconds` 使用秒，允许小数
-- `source` 记录提取来源，当前视频归档 warmup 使用 `ffprobe`
+- `source` 记录提取来源，当前视频和音频归档 warmup 使用 `ffprobe`
 - `probedAt` 使用 UTC RFC3339 / RFC3339Nano
 - 后续图片尺寸、音视频 codec、页数等都应先进入该命名空间，再考虑是否拆到专表
 
@@ -76,7 +76,7 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 - `mediaNodeId`：真正的视频文件节点
 - `coverNodeId`：封面文件节点
 - `subtitleCount`：伴随字幕数量
-- `durationSeconds`：从媒体节点 `__omniflowNodeMetadataV1.media.durationSeconds` 读取的视频时长
+- `durationSeconds`：从媒体节点 `__omniflowNodeMetadataV1.media.durationSeconds` 读取的视频或音频时长
 - `offset / limit` 必须在数据库层对有效视频单元分页，封面探测、字幕计数和媒体节点识别只面向当前页卡片
 
 当 `cardKind=collection` 时，卡片本身是 `built_in_type=VIDEO` 且 `archive_mode=1` 的直属子目录：
@@ -104,19 +104,19 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 - 探测成功后写回媒体节点 `view_meta`
 - 探测失败不影响卡片列表返回；首次响应只返回已经存在的 `durationSeconds`
 
+音频与视频时长探测在数据库事务外执行。探测完成后，短事务锁定媒体节点，基于此时的最新 `view_meta` 合并时长，保留并发更新的标签、播放位置与其他字段；其他请求已经补齐时长时不覆盖其结果。探测期间节点被删除则放弃此次补写。
+
 `builtInType=AUDIO` 卡片会返回音频归档歌曲单元：
 
 - 直属普通音频文件会作为兼容歌曲单元返回，`mediaNodeId` 等于文件节点自身。
 - 直属 `built_in_type=AUDIO` 且 `archive_mode=false` 的目录会作为歌曲文件夹返回；目录内第一个音频文件作为 `mediaNodeId`，第一个图片文件作为 `coverNodeId`，字幕 / 歌词文件通过 `subtitleCount` 计数。
 - 直属 `built_in_type=AUDIO` 且 `archive_mode=true` 的子归档目录不会作为上级归档卡片返回；音频归档不提供视频归档那种 `collection` 合集卡片。
 - `offset / limit` 必须在数据库层对有效歌曲单元分页，封面探测、歌词计数和媒体节点识别只面向当前页卡片。
-- `durationSeconds` 读取媒体节点已有的 `__omniflowNodeMetadataV1.media.durationSeconds`，当前不会为音频缺失时长触发同步 warmup。
+- `durationSeconds` 读取媒体节点已有的 `__omniflowNodeMetadataV1.media.durationSeconds`；缺失时由与视频相同的异步 best-effort `ffprobe` warmup 补写，不阻塞本次列表响应。
 
 ### 4.2 `PUT /api/v1/nodes/:nodeId`
 
 该接口仍允许前端整体更新 `viewMeta`，但前端写入时必须保留未知 key，不能覆盖 `__omniflowNodeMetadataV1` 或其它 viewer 状态。
-
-## 5. 实现约束
 
 节点类型配置可在同一请求中更新 `builtInType` 与 `archiveMode`，省略的字段保持现值。允许类型为 `DEF / COMIC / ASMR / VIDEO / AUDIO / GALLERY`，大小写统一为大写；空类型沿用现值的历史语义。设置回 `DEF` 自动关闭归档，显式提交 `DEF + archiveMode=1` 返回 `400`。归档只允许非 `DEF` 目录；`AUDIO / VIDEO / GALLERY` 仅允许目录，历史 `COMIC / ASMR` 非归档文件保持兼容。仅更新 `viewMeta` 不重新拒绝已有的历史类型组合。
 
@@ -131,6 +131,8 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 条件检查、最终组合校验、节点更新和兼容标签同步均在同一事务的节点行锁内完成。`dryRun=true` 使用同一链路并回滚；不触发归档封面预热。普通成功响应仍为 `data:null`，dry-run 仍返回既有模式标记。网络或提交错误不能当作已失败未写入，调用方应重新查询节点核对，不自动重放旧条件请求。
 
 CLI `of fs configure` 同步提供 `--library-id`、`--expected-updated-at`、`--require-directory`；内置 Agent 可使用同一 HTTP 契约，不另设绕过权限的更新通道。
+
+## 5. 实现约束
 
 - `transport/http` 不解析元数据 JSON，只负责透传 usecase 结果。
 - `usecase` 负责命名空间解析、兼容旧 key、best-effort warmup 和审计/日志。

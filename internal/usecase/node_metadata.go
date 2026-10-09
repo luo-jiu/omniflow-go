@@ -148,7 +148,14 @@ func applyNodeMediaDurationToMeta(viewMetaRaw string, durationSeconds float64) (
 		return strings.TrimSpace(viewMetaRaw), false
 	}
 
-	meta := parseJSONMap(viewMetaRaw)
+	meta := map[string]any{}
+	if strings.TrimSpace(viewMetaRaw) != "" {
+		decoder := json.NewDecoder(strings.NewReader(viewMetaRaw))
+		decoder.UseNumber()
+		if err := decoder.Decode(&meta); err != nil || meta == nil {
+			return strings.TrimSpace(viewMetaRaw), false
+		}
+	}
 	nodeMetaCandidate := meta[nodeMetadataKey]
 	nodeMeta, ok := nodeMetaCandidate.(map[string]any)
 	if !ok {
@@ -160,7 +167,7 @@ func applyNodeMediaDurationToMeta(viewMetaRaw string, durationSeconds float64) (
 		media = map[string]any{}
 	}
 
-	current := parsePositiveFloat64(media[nodeMetadataDurationKey])
+	current := resolveNodeMediaDurationFromMeta(viewMetaRaw)
 	if current > 0 && int64(current*1000) == int64(durationSeconds*1000) {
 		return strings.TrimSpace(viewMetaRaw), false
 	}
