@@ -69,11 +69,19 @@ func metadataQuery(db *gorm.DB, input domainnode.MetadataQuery, rootID, afterID 
 		q = q.Where("id IN ("+sqlMetadataSubtreeIDs+")", input.AncestorID, input.LibraryID, input.LibraryID)
 	}
 	if len(input.TagIDs) > 0 {
-		tags := db.Model(&pgmodel.NodeTagRel{}).Select("node_id").Where("library_id = ? AND tag_id IN ?", input.LibraryID, input.TagIDs).Group("node_id")
 		if input.TagMatchMode == "ALL" {
-			tags = tags.Having("COUNT(DISTINCT tag_id) = ?", len(input.TagIDs))
+			// 分别求交集，让数据库可先从稀有标签缩小候选，不必聚合热门标签的全部关系。
+			for _, tagID := range input.TagIDs {
+				tags := db.Model(&pgmodel.NodeTagRel{}).Select("node_id").
+					Where("library_id = ? AND tag_id = ? AND node_id > ?", input.LibraryID, tagID, afterID)
+				q = q.Where("id IN (?)", tags)
+			}
+		} else {
+			// IN 本身是半连接，无需额外分组；游标同时约束关系扫描，避免深翻页重复扫旧关系。
+			tags := db.Model(&pgmodel.NodeTagRel{}).Select("node_id").
+				Where("library_id = ? AND tag_id IN ? AND node_id > ?", input.LibraryID, input.TagIDs, afterID)
+			q = q.Where("id IN (?)", tags)
 		}
-		q = q.Where("id IN (?)", tags)
 	}
 	return q.Order("id ASC").Limit(limit)
 }

@@ -44,7 +44,7 @@ func mapNodeTagError(err error) error {
 		return ErrNotFound
 	}
 	if errors.Is(err, repository.ErrInvalidState) {
-		return fmt.Errorf("%w: tags unavailable, not owned or not bindable to this node", ErrInvalidArgument)
+		return fmt.Errorf("%w: tags unavailable, disabled or outside this library", ErrInvalidArgument)
 	}
 	return err
 }

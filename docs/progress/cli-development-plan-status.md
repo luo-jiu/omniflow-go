@@ -1,5 +1,7 @@
 # CLI 开发计划与进度台账
 
+2026-10-02：新增 `of tag ls/create/update/rm`，要求显式资料库；词表搜索为服务端游标分页，更新只发送用户提供的字段，写命令透传 dry-run，节点增删继续复用 `of fs tags-update`。参数与请求契约覆盖分页、局部更新、禁用值、错误参数及无自动重试。
+
 新增 `fs rename-batch` / `fs rename-status`，支持 1～50 个同库普通文件的条件原子改名、dry-run 和持久回执查询，见 [条件批量改名](../architecture/node-conditional-rename.md)。
 
 新增 `fs tags` / `fs tags-update`，支持正式节点标签查询、原子增删及 dry-run，见 [节点标签增量契约](../architecture/node-tag-delta.md)。

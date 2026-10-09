@@ -30,6 +30,7 @@ var (
 	Tag                    *tag
 	TagAlias               *tagAlias
 	TagBindPolicy          *tagBindPolicy
+	TagLibraryMigrations   *tagLibraryMigrations
 	TagTargetKind          *tagTargetKind
 	UploadSession          *uploadSession
 	User                   *user
@@ -53,6 +54,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	Tag = &Q.Tag
 	TagAlias = &Q.TagAlias
 	TagBindPolicy = &Q.TagBindPolicy
+	TagLibraryMigrations = &Q.TagLibraryMigrations
 	TagTargetKind = &Q.TagTargetKind
 	UploadSession = &Q.UploadSession
 	User = &Q.User
@@ -77,6 +79,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		Tag:                    newTag(db, opts...),
 		TagAlias:               newTagAlias(db, opts...),
 		TagBindPolicy:          newTagBindPolicy(db, opts...),
+		TagLibraryMigrations:   newTagLibraryMigrations(db, opts...),
 		TagTargetKind:          newTagTargetKind(db, opts...),
 		UploadSession:          newUploadSession(db, opts...),
 		User:                   newUser(db, opts...),
@@ -102,6 +105,7 @@ type Query struct {
 	Tag                    tag
 	TagAlias               tagAlias
 	TagBindPolicy          tagBindPolicy
+	TagLibraryMigrations   tagLibraryMigrations
 	TagTargetKind          tagTargetKind
 	UploadSession          uploadSession
 	User                   user
@@ -128,6 +132,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		Tag:                    q.Tag.clone(db),
 		TagAlias:               q.TagAlias.clone(db),
 		TagBindPolicy:          q.TagBindPolicy.clone(db),
+		TagLibraryMigrations:   q.TagLibraryMigrations.clone(db),
 		TagTargetKind:          q.TagTargetKind.clone(db),
 		UploadSession:          q.UploadSession.clone(db),
 		User:                   q.User.clone(db),
@@ -161,6 +166,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		Tag:                    q.Tag.replaceDB(db),
 		TagAlias:               q.TagAlias.replaceDB(db),
 		TagBindPolicy:          q.TagBindPolicy.replaceDB(db),
+		TagLibraryMigrations:   q.TagLibraryMigrations.replaceDB(db),
 		TagTargetKind:          q.TagTargetKind.replaceDB(db),
 		UploadSession:          q.UploadSession.replaceDB(db),
 		User:                   q.User.replaceDB(db),
@@ -184,6 +190,7 @@ type queryCtx struct {
 	Tag                    ITagDo
 	TagAlias               ITagAliasDo
 	TagBindPolicy          ITagBindPolicyDo
+	TagLibraryMigrations   ITagLibraryMigrationsDo
 	TagTargetKind          ITagTargetKindDo
 	UploadSession          IUploadSessionDo
 	User                   IUserDo
@@ -207,6 +214,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		Tag:                    q.Tag.WithContext(ctx),
 		TagAlias:               q.TagAlias.WithContext(ctx),
 		TagBindPolicy:          q.TagBindPolicy.WithContext(ctx),
+		TagLibraryMigrations:   q.TagLibraryMigrations.WithContext(ctx),
 		TagTargetKind:          q.TagTargetKind.WithContext(ctx),
 		UploadSession:          q.UploadSession.WithContext(ctx),
 		User:                   q.User.WithContext(ctx),

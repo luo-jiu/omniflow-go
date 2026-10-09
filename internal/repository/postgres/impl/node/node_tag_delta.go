@@ -48,10 +48,13 @@ func (r *NodeRepository) ApplyNodeTagDelta(ctx context.Context, nodeID, libraryI
 	if err != nil {
 		return domainnode.TagState{}, mapDBError(err)
 	}
-	// 锁住指定标签定义，避免校验后被其他账号修改或停用；不触碰未知关系。
+	// 锁住指定定义；库标签跟随库权限，不受创建者账号或旧资源绑定策略限制。
 	requested := append(append([]uint64{}, add...), remove...)
 	var tags []*pgmodel.Tag
-	err = r.dbWithContext(ctx).Unscoped().Where("id IN ? AND (owner_user_id = ? OR owner_user_id IS NULL)", toPGInt64Slice(requested), toPGInt64(ownerID)).
+	db := r.dbWithContext(ctx)
+	legacyBound := db.Model(&pgmodel.NodeTagRel{}).Select("tag_id").Where("library_id = ?", libraryID)
+	err = db.Unscoped().Where("id IN ? AND scope = ?", toPGInt64Slice(requested), "resource").
+		Where("library_id = ? OR (library_id IS NULL AND (owner_user_id = ? OR owner_user_id IS NULL OR id IN (?)))", libraryID, ownerID, legacyBound).
 		Order("id").Clauses(clause.Locking{Strength: "SHARE"}).Find(&tags).Error
 	if err != nil {
 		return domainnode.TagState{}, mapDBError(err)
@@ -59,9 +62,13 @@ func (r *NodeRepository) ApplyNodeTagDelta(ctx context.Context, nodeID, libraryI
 	if len(tags) != len(requested) {
 		return domainnode.TagState{}, ErrInvalidState
 	}
-	if len(add) > 0 {
-		if err := r.ensureBindableTags(ctx, ownerID, nodeID, toPGInt64Slice(add)); err != nil {
-			return domainnode.TagState{}, err
+	addSet := make(map[uint64]bool, len(add))
+	for _, id := range add {
+		addSet[id] = true
+	}
+	for _, tag := range tags {
+		if addSet[uint64(tag.ID)] && (tag.LibraryID == nil || *tag.LibraryID != int64(libraryID) || !tag.Enabled || tag.DeletedAt.Valid) {
+			return domainnode.TagState{}, ErrInvalidState
 		}
 	}
 	var meta map[string]json.RawMessage
@@ -94,6 +101,8 @@ func (r *NodeRepository) ApplyNodeTagDelta(ctx context.Context, nodeID, libraryI
 	if err != nil {
 		return domainnode.TagState{}, err
 	}
+	// 明确编辑正式标签后清除旧自由文本，避免清空标签时旧文本再次出现。
+	delete(meta, "tag")
 	encoded, err := json.Marshal(meta)
 	if err != nil {
 		return domainnode.TagState{}, err

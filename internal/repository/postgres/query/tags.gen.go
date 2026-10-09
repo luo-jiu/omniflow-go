@@ -42,6 +42,8 @@ func newTag(db *gorm.DB, opts ...gen.DOOption) tag {
 	_tag.Scope = field.NewString(tableName, "scope")
 	_tag.Dimension = field.NewString(tableName, "dimension")
 	_tag.ResourceKind = field.NewString(tableName, "resource_kind")
+	_tag.LibraryID = field.NewInt64(tableName, "library_id")
+	_tag.NormalizedName = field.NewString(tableName, "normalized_name")
 
 	_tag.fillFieldMap()
 
@@ -51,23 +53,25 @@ func newTag(db *gorm.DB, opts ...gen.DOOption) tag {
 type tag struct {
 	tagDo tagDo
 
-	ALL          field.Asterisk
-	ID           field.Int64
-	Name         field.String
-	Type         field.String
-	TargetKey    field.String
-	OwnerUserID  field.Int64
-	Color        field.String
-	TextColor    field.String
-	SortOrder    field.Int32
-	Enabled      field.Bool
-	Description  field.String
-	CreatedAt    field.Time
-	UpdatedAt    field.Time
-	DeletedAt    field.Field
-	Scope        field.String
-	Dimension    field.String
-	ResourceKind field.String
+	ALL            field.Asterisk
+	ID             field.Int64
+	Name           field.String
+	Type           field.String
+	TargetKey      field.String
+	OwnerUserID    field.Int64
+	Color          field.String
+	TextColor      field.String
+	SortOrder      field.Int32
+	Enabled        field.Bool
+	Description    field.String
+	CreatedAt      field.Time
+	UpdatedAt      field.Time
+	DeletedAt      field.Field
+	Scope          field.String
+	Dimension      field.String
+	ResourceKind   field.String
+	LibraryID      field.Int64
+	NormalizedName field.String
 
 	fieldMap map[string]field.Expr
 }
@@ -100,6 +104,8 @@ func (t *tag) updateTableName(table string) *tag {
 	t.Scope = field.NewString(table, "scope")
 	t.Dimension = field.NewString(table, "dimension")
 	t.ResourceKind = field.NewString(table, "resource_kind")
+	t.LibraryID = field.NewInt64(table, "library_id")
+	t.NormalizedName = field.NewString(table, "normalized_name")
 
 	t.fillFieldMap()
 
@@ -124,7 +130,7 @@ func (t *tag) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (t *tag) fillFieldMap() {
-	t.fieldMap = make(map[string]field.Expr, 16)
+	t.fieldMap = make(map[string]field.Expr, 18)
 	t.fieldMap["id"] = t.ID
 	t.fieldMap["name"] = t.Name
 	t.fieldMap["type"] = t.Type
@@ -141,6 +147,8 @@ func (t *tag) fillFieldMap() {
 	t.fieldMap["scope"] = t.Scope
 	t.fieldMap["dimension"] = t.Dimension
 	t.fieldMap["resource_kind"] = t.ResourceKind
+	t.fieldMap["library_id"] = t.LibraryID
+	t.fieldMap["normalized_name"] = t.NormalizedName
 }
 
 func (t tag) clone(db *gorm.DB) tag {

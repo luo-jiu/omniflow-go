@@ -42,7 +42,7 @@ func (tagMetadataArgument) Match(value driver.Value) bool {
 	if json.Unmarshal([]byte(text), &meta) != nil {
 		return false
 	}
-	return string(meta["keep"]) == `{"large":9007199254740993}` && string(meta["tagIds"]) == `[1,99]`
+	return string(meta["keep"]) == `{"large":9007199254740993}` && string(meta["tagIds"]) == `[1,99]` && meta["tag"] == nil
 }
 
 func TestNodeTagDeltaTransaction(t *testing.T) {
@@ -51,7 +51,7 @@ func TestNodeTagDeltaTransaction(t *testing.T) {
 			u, mock := newTagDeltaTest(t)
 			mock.ExpectBegin()
 			mock.ExpectQuery(`SELECT .* FROM "nodes" .*FOR UPDATE`).WithArgs(int64(9), int64(3), 1).
-				WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "parent_id", "view_meta"}).AddRow(9, 3, 8, `{"tagIds":[2],"keep":{"large":9007199254740993}}`))
+				WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "parent_id", "view_meta"}).AddRow(9, 3, 8, `{"tag":"legacy text","tagIds":[2],"keep":{"large":9007199254740993}}`))
 			tags := sqlmock.NewRows([]string{"id", "owner_user_id"})
 			if mode != "foreign-owner" {
 				tags.AddRow(2, 7)
@@ -130,17 +130,14 @@ func TestNodeTagDeltaReadAndMissingNode(t *testing.T) {
 	}
 }
 
-func TestNodeTagDeltaAdditionPolicyFailureRollsBack(t *testing.T) {
+func TestNodeTagDeltaDisabledAdditionRollsBack(t *testing.T) {
 	u, mock := newTagDeltaTest(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT .* FROM "nodes" .*FOR UPDATE`).WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "view_meta"}).AddRow(9, 3, `{}`))
-	mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR SHARE`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
-	mock.ExpectQuery(`SELECT count\(\*\) FROM "tags"`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	mock.ExpectQuery(`SELECT .* FROM "node_resource_targets"`).WillReturnRows(sqlmock.NewRows([]string{"node_id", "target_kind"}).AddRow(9, "file"))
-	mock.ExpectQuery(`SELECT .* FROM "tag_bind_policies"`).WillReturnRows(sqlmock.NewRows([]string{"tag_id", "target_kind"}).AddRow(1, "folder"))
+	mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR SHARE`).WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "enabled"}).AddRow(1, 3, false))
 	mock.ExpectRollback()
 	_, err := u.UpdateNodeTags(context.Background(), NodeTagDeltaCommand{Actor: actor.Actor{ID: "7", Kind: actor.KindUser}, NodeID: 9, LibraryID: 3, AddTagIDs: []uint64{1}})
-	if err == nil || !strings.Contains(err.Error(), "not bindable") {
+	if err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Fatalf("%v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -175,10 +172,7 @@ func TestNodeTagDeltaAdditionPreservesExistingRelationships(t *testing.T) {
 	u, mock := newTagDeltaTest(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT .* FROM "nodes" .*FOR UPDATE`).WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "view_meta"}).AddRow(9, 3, `{"keep":{"large":9007199254740993}}`))
-	mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR SHARE`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
-	mock.ExpectQuery(`SELECT count\(\*\) FROM "tags"`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	mock.ExpectQuery(`SELECT .* FROM "node_resource_targets"`).WillReturnRows(sqlmock.NewRows([]string{"node_id", "target_kind"}).AddRow(9, "file"))
-	mock.ExpectQuery(`SELECT .* FROM "tag_bind_policies"`).WillReturnRows(sqlmock.NewRows([]string{"tag_id", "target_kind"}).AddRow(1, "file"))
+	mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR SHARE`).WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "owner_user_id", "enabled"}).AddRow(1, 3, 999, true))
 	mock.ExpectQuery(`INSERT INTO "node_tag_rel" .*ON CONFLICT .*DO NOTHING`).WithArgs(int64(9), int64(1), int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(20))
 	mock.ExpectQuery(`SELECT .* FROM "node_tag_rel"`).WillReturnRows(sqlmock.NewRows([]string{"tag_id"}).AddRow(1).AddRow(99))
 	mock.ExpectExec(`UPDATE "nodes" SET`).WithArgs(sqlmock.AnyArg(), tagMetadataArgument{}, int64(9), int64(3)).WillReturnResult(sqlmock.NewResult(0, 1))

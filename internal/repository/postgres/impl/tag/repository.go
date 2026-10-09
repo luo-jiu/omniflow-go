@@ -142,6 +142,7 @@ func (r *TagRepository) query(ctx context.Context) *pgquery.Query {
 func (r *TagRepository) ListByOwnerAndFilter(ctx context.Context, ownerUserID uint64, filter ListTagsFilter) ([]domaintag.Tag, error) {
 	db := r.dbWithContext(ctx)
 	query := db.Model(&tagEntity{}).
+		Where("library_id IS NULL").
 		Where("(owner_user_id = ? OR owner_user_id IS NULL)", toPGInt64(ownerUserID))
 	if filter.Type != nil && *filter.Type != "" {
 		query = query.Where("type = ?", *filter.Type)
@@ -230,6 +231,7 @@ func (r *TagRepository) UpdateOwnerByID(ctx context.Context, id, ownerUserID uin
 
 	result := r.dbWithContext(ctx).
 		Model(&tagEntity{}).
+		Where("library_id IS NULL").
 		Where("id = ? AND owner_user_id = ?", toPGInt64(id), toPGInt64(ownerUserID)).
 		Updates(updates)
 	if result.Error != nil {
@@ -250,6 +252,7 @@ func (r *TagRepository) SoftDeleteOwnerByID(ctx context.Context, id, ownerUserID
 	now := time.Now().UTC()
 	result := r.dbWithContext(ctx).
 		Model(&tagEntity{}).
+		Where("library_id IS NULL").
 		Where("id = ? AND owner_user_id = ?", toPGInt64(id), toPGInt64(ownerUserID)).
 		Updates(map[string]any{
 			"deleted_at": now,
@@ -283,6 +286,7 @@ func (r *TagRepository) EnsureTargetKinds(ctx context.Context, targetKinds []str
 func (r *TagRepository) ExistsName(ctx context.Context, ownerUserID uint64, scope TagNameScope, excludeID uint64) (bool, error) {
 	query := r.dbWithContext(ctx).
 		Model(&tagEntity{}).
+		Where("library_id IS NULL").
 		Where(
 			"owner_user_id = ? AND type = ? AND scope = ? AND dimension = ? AND name = ?",
 			toPGInt64(ownerUserID),
@@ -314,6 +318,7 @@ func (r *TagRepository) ExistsTargetKey(ctx context.Context, ownerUserID uint64,
 
 	query := r.dbWithContext(ctx).
 		Model(&tagEntity{}).
+		Where("library_id IS NULL").
 		Where(
 			"owner_user_id = ? AND type = ? AND target_key = ?",
 			toPGInt64(ownerUserID),
@@ -335,6 +340,7 @@ func (r *TagRepository) findOwnerTagEntityByID(ctx context.Context, id, ownerUse
 	var row tagEntity
 	if err := r.dbWithContext(ctx).
 		Model(&tagEntity{}).
+		Where("library_id IS NULL").
 		Where("id = ? AND owner_user_id = ?", toPGInt64(id), toPGInt64(ownerUserID)).
 		First(&row).Error; err != nil {
 		return nil, mapDBError(err)

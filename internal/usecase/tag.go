@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"omniflow-go/internal/actor"
+	"omniflow-go/internal/authz"
 	domaintag "omniflow-go/internal/domain/tag"
 	"omniflow-go/internal/repository"
 
@@ -101,13 +102,15 @@ type TagUseCase struct {
 	tags       *repository.TagRepository
 	tx         repository.Transactor
 	searchType string
+	authorizer authz.Authorizer
 }
 
-func NewTagUseCase(tags *repository.TagRepository, tx repository.Transactor) *TagUseCase {
+func NewTagUseCase(tags *repository.TagRepository, tx repository.Transactor, authorizer authz.Authorizer) *TagUseCase {
 	return &TagUseCase{
 		tags:       tags,
 		tx:         tx,
 		searchType: "MySQL",
+		authorizer: authorizer,
 	}
 }
 

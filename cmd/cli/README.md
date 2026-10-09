@@ -1,5 +1,7 @@
 # OmniFlow CLI 开发规范
 
+库标签定义使用 `of tag ls|create|update|rm --library-id <id>`，与节点的 `of fs tags/tags-update` 分开。`tag ls` 支持服务端 `--keyword`、`--dimension`、`--ids`、`--node-id`、`--enabled` 和 `--limit/--cursor`，每次只取一页。写操作支持 `--dry-run`；`update` 只发送显式字段，空说明可用 `--description ''` 清除，停用可用 `--enabled 0`。所有命令支持 `--json`，完整参数见 `of help tag <action>`。
+
 `of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json` 对明确旧值快照批量改名；文件为 items 数组。提交不明时使用 `of fs rename-status --library-id 3 --operation-id <uuid> --json` 查询持久回执，不能把 not_found 当作无在途操作。详见 [条件批量改名](../../docs/architecture/node-conditional-rename.md)。
 
 `of fs tags` / `of fs tags-update` 提供节点正式标签查询和原子增删；后者支持 `--add-tag-ids`、`--remove-tag-ids`、`--dry-run`，两者都要求 `--library-id`、`--node-id`，支持 `--json`。见 [节点标签增量契约](../../docs/architecture/node-tag-delta.md)。

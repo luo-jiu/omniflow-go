@@ -1,5 +1,16 @@
 # OmniFlow CLI 最小版快速使用
 
+资料库标签：
+
+```bash
+of tag ls --library-id 3 --keyword 日语 --limit 20 --json
+of tag create --library-id 3 --name 日语 --dimension language --dry-run --json
+of tag update --library-id 3 --id 12 --description '作品内容语言' --dry-run --json
+of tag rm --library-id 3 --id 12 --dry-run --json
+```
+
+查询按服务端游标分页，续页传 `--cursor <nextCursor>` 并保留筛选条件；不自动拉完整词表。`update` 仅修改指定字段，标签适用于库内文件、目录和作品，不需要传 ASMR/漫画等资源分类。以上 ID 仅为示例，验证使用非首个资料库。
+
 批量改名：`of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json`；回执核对：`of fs rename-status --library-id 3 --operation-id <uuid> --json`。proposal.json 保存完整旧值和新主体名的 items 数组；详见 [条件批量改名契约](node-conditional-rename.md)。
 
 节点标签：`of fs tags --library-id 3 --node-id 9 --json`；增删预演：`of fs tags-update --library-id 3 --node-id 9 --add-tag-ids 2 --remove-tag-ids 4 --dry-run --json`。见 [节点标签增量契约](node-tag-delta.md)。

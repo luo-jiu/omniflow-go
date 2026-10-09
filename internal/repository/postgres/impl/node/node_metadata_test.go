@@ -38,6 +38,31 @@ func TestMetadataProjectionOmitsStorageSecretsAndBuildsFilePath(t *testing.T) {
 	}
 }
 
+func TestMetadataTagIntersectionScopesEveryRelationAndPushesCursor(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{DSN: "host=localhost user=fixture dbname=fixture sslmode=disable"}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"ANY", "ALL"} {
+		sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
+			return metadataQuery(tx, domainnode.MetadataQuery{LibraryID: 3, Mode: "search", TagIDs: []uint64{5, 9}, TagMatchMode: mode}, 10, 900, 51).Find(&[]pgmodel.Node{})
+		})
+		if strings.Contains(sql, "GROUP BY") || strings.Contains(sql, "COUNT(") {
+			t.Fatal(sql)
+		}
+		want := 1
+		if mode == "ALL" {
+			want = 2
+		}
+		if strings.Count(sql, "node_id > 900") != want || strings.Count(sql, "library_id = 3") != want+1 {
+			t.Fatalf("unscoped relation or cursor: %s", sql)
+		}
+		if mode == "ALL" && (!strings.Contains(sql, "tag_id = 5") || !strings.Contains(sql, "tag_id = 9")) {
+			t.Fatal(sql)
+		}
+	}
+}
+
 func TestMetadataProjectionIncludesResourceConfigurationAndPreciseVersion(t *testing.T) {
 	stamp := time.Date(2026, 10, 1, 1, 2, 3, 123456000, time.UTC)
 	for _, mode := range []int{0, 1} {

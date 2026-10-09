@@ -142,6 +142,8 @@ func (a *App) buildCommandTree() *command {
 		Children: map[string]*command{},
 	}
 
+	root.Children["tag"] = a.buildTagCommands()
+
 	root.Children["health"] = &command{
 		Name:    "health",
 		Summary: "Check service health status",

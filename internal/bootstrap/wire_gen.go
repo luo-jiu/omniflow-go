@@ -79,7 +79,7 @@ func InitializeApplication(configPath string) (*app.App, func(), error) {
 	resourceMonitorUseCase := usecase.NewResourceMonitorUseCase(resourceMonitorRepository, resourceMonitorRedisProbeRepository, storageRegistry)
 	_, migrationWorkerCleanup := usecase.NewMigrationWorkerPool(migrationUseCase, 0)
 	fileUseCase := usecase.NewFileUseCase(objectStorage)
-	tagUseCase := usecase.NewTagUseCase(tagRepository, transactor)
+	tagUseCase := usecase.NewTagUseCase(tagRepository, transactor, libraryAuthorizer)
 	browserBookmarkUseCase := usecase.NewBrowserBookmarkUseCase(browserBookmarkRepository, transactor, logSink)
 	browserFileMappingUseCase := usecase.NewBrowserFileMappingUseCase(browserFileMappingRepository, transactor, logSink)
 
