@@ -74,6 +74,55 @@ func TestShouldWarmupArchiveMediaDuration(t *testing.T) {
 	}
 }
 
+func TestResolveArchiveCardDuration(t *testing.T) {
+	t.Parallel()
+
+	const saved = `{"__omniflowViewerStateV1":{"videoPlayer":{"currentTime":12,"duration":95.25}}}`
+	const legacy = `{"__omniflow_viewer_state_v1":{"video_player":{"duration":"95.25"}}}`
+	const intrinsic = `{"__omniflowNodeMetadataV1":{"media":{"durationSeconds":48.5}},
+		"__omniflowViewerStateV1":{"videoPlayer":{"duration":95.25}}}`
+	const invalid = `{"__omniflowViewerStateV1":{"videoPlayer":{"duration":"NaN"}}}`
+	const infinite = `{"__omniflowViewerStateV1":{"videoPlayer":{"duration":"+Inf"}}}`
+	const negative = `{"__omniflowViewerStateV1":{"videoPlayer":{"duration":-95.25}}}`
+	cases := []struct {
+		name        string
+		builtInType string
+		cardKind    string
+		mediaNodeID uint64
+		mediaMeta   string
+		want        float64
+		wantWarmup  bool
+	}{
+		{name: "saved video duration", builtInType: "VIDEO", cardKind: "media", mediaNodeID: 9,
+			mediaMeta: saved, want: 95.25, wantWarmup: true},
+		{name: "legacy viewer keys", builtInType: "VIDEO", cardKind: "media", mediaNodeID: 9,
+			mediaMeta: legacy, want: 95.25, wantWarmup: true},
+		{name: "intrinsic duration wins", builtInType: "VIDEO", cardKind: "media", mediaNodeID: 9,
+			mediaMeta: intrinsic, want: 48.5},
+		{name: "invalid duration", builtInType: "VIDEO", cardKind: "media", mediaNodeID: 9,
+			mediaMeta: invalid, wantWarmup: true},
+		{name: "infinite duration", builtInType: "VIDEO", cardKind: "media", mediaNodeID: 9,
+			mediaMeta: infinite, wantWarmup: true},
+		{name: "negative duration", builtInType: "VIDEO", cardKind: "media", mediaNodeID: 9,
+			mediaMeta: negative, wantWarmup: true},
+		{name: "video collection", builtInType: "VIDEO", cardKind: "collection", mediaNodeID: 9,
+			mediaMeta: intrinsic},
+		{name: "audio ignores video playback state", builtInType: "AUDIO", cardKind: "media", mediaNodeID: 9,
+			mediaMeta: saved, wantWarmup: true},
+		{name: "duration must come from a media node", builtInType: "VIDEO", cardKind: "media",
+			mediaMeta: saved},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			duration, warmup := resolveArchiveCardDuration(tc.builtInType, tc.cardKind, tc.mediaNodeID, tc.mediaMeta)
+			if duration != tc.want || warmup != tc.wantWarmup {
+				t.Fatalf("resolveArchiveCardDuration() = (%v, %t), want (%v, %t)", duration, warmup, tc.want, tc.wantWarmup)
+			}
+		})
+	}
+}
+
 func TestResolveArchiveCoverNodeIDFromMetaSupportsVideoTopLevelCover(t *testing.T) {
 	t.Parallel()
 

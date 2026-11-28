@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,8 @@ import (
 const (
 	viewMetaViewerStateKey       = "__omniflowViewerStateV1"
 	viewMetaViewerStateLegacyKey = "__omniflow_viewer_state_v1"
+	viewMetaVideoPlayerKey       = "videoPlayer"
+	viewMetaVideoPlayerLegacyKey = "video_player"
 	viewMetaComicArchiveCardKey  = "comicArchiveCard"
 	viewMetaComicArchiveCardOld  = "comic_archive_card"
 	viewMetaCoverNodeIDKey       = "coverNodeId"
@@ -76,50 +79,50 @@ func parsePositiveUint64(value any) uint64 {
 }
 
 func parsePositiveFloat64(value any) float64 {
+	var parsed float64
 	switch typed := value.(type) {
 	case float64:
-		if typed <= 0 {
-			return 0
-		}
-		return typed
+		parsed = typed
 	case float32:
-		if typed <= 0 {
-			return 0
-		}
-		return float64(typed)
+		parsed = float64(typed)
 	case int:
-		if typed <= 0 {
-			return 0
-		}
-		return float64(typed)
+		parsed = float64(typed)
 	case int64:
-		if typed <= 0 {
-			return 0
-		}
-		return float64(typed)
+		parsed = float64(typed)
 	case uint64:
-		if typed == 0 {
-			return 0
-		}
-		return float64(typed)
+		parsed = float64(typed)
 	case uint:
-		if typed == 0 {
-			return 0
-		}
-		return float64(typed)
+		parsed = float64(typed)
 	case string:
-		trimmed := strings.TrimSpace(typed)
-		if trimmed == "" {
+		var err error
+		parsed, err = strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		if err != nil {
 			return 0
 		}
-		parsed, err := strconv.ParseFloat(trimmed, 64)
-		if err != nil || parsed <= 0 {
-			return 0
-		}
-		return parsed
-	default:
+	}
+	if parsed <= 0 || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
 		return 0
 	}
+	return parsed
+}
+
+// 读出历史播放器状态中实际播放源的时长，仅用于归档展示。
+func resolveVideoPlaybackDurationFromMeta(viewMetaRaw string) float64 {
+	meta := parseJSONMap(viewMetaRaw)
+	viewerStateCandidate, hasViewerState := meta[viewMetaViewerStateKey]
+	if !hasViewerState {
+		viewerStateCandidate = meta[viewMetaViewerStateLegacyKey]
+	}
+	viewerState, ok := viewerStateCandidate.(map[string]any)
+	if !ok {
+		return 0
+	}
+	videoStateCandidate, hasVideoState := viewerState[viewMetaVideoPlayerKey]
+	if !hasVideoState {
+		videoStateCandidate = viewerState[viewMetaVideoPlayerLegacyKey]
+	}
+	videoState, _ := videoStateCandidate.(map[string]any)
+	return parsePositiveFloat64(videoState["duration"])
 }
 
 func resolveNodeMediaDurationFromMeta(viewMetaRaw string) float64 {

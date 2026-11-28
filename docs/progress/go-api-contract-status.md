@@ -88,6 +88,9 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - 样本 summary 字段用于后续趋势查询，完整快照保存到 `resource_monitor_samples.snapshot_json`。
   - 当前不启动后台定时采样，不自动告警。
 - `POST /api/v1/directory/links/batch`
+- `GET /api/v1/nodes/:nodeId/library/:libraryId/thumbnail`
+  - 以资料库读权限访问缩略图。默认 `variant=grid` 返回 320 × 320 px 方图，`variant=cover` 保留图片比例、最长边限制为 640 px，且成功响应带 `X-Thumbnail-Variant: cover`。响应为 JPEG 或 PNG 二进制，错误沿用 JSON 响应壳。
+  - 按节点、当前对象版本及缩略图规格合并生成，跨客户端复用同一后端进程的有界缓存。支持格式、状态与预算见[图集和归档缩略图契约](../architecture/gallery-thumbnail-contract.md)。
 - `PUT /api/v1/nodes/:nodeId/content`
   - 按节点 ID 原地替换文件内容，请求体使用 `libraryId`、`content`、可选 `contentType` 和 `storageProvider`。
   - 后端生成新对象并更新 `storage_objects` / `node_files`，保留节点 ID、目录位置和文件名不变。
@@ -102,7 +105,7 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
 - `GET /api/v1/nodes/:nodeId/archive/cards`
   - 当前支持 `COMIC` / `ASMR` / `VIDEO` / `AUDIO` 归档卡片查询
   - `COMIC` 当前返回归档目录下的直属漫画单元：直属 `built_in_type=COMIC` 且 `archive_mode=false` 的目录返回为普通漫画卡片，直属 `built_in_type=COMIC` 且 `archive_mode=true` 的子归档返回为 `cardKind=collection` 合集卡片；该规则只看亲子关系，不递归展开孙级，并且 `offset / limit` 在数据库层分页
-  - `VIDEO` 当前返回归档目录下的第一代视频单元：优先支持直属 `built_in_type=VIDEO` 且 `archive_mode=false` 的目录，目录内第一个视频文件作为 `mediaNodeId`，第一个图片文件作为 `coverNodeId`，字幕文件通过 `subtitleCount` 计数，媒体时长通过 `durationSeconds` 返回；历史直属视频媒体文件仍兼容返回；有效视频单元的 `offset / limit` 在数据库层分页。缺失时长由异步 `ffprobe` warmup 补写。
+  - `VIDEO` 返回第一代视频单元。直属 `built_in_type=VIDEO` 且 `archive_mode=false` 的目录用内部第一条视频作为 `mediaNodeId`，第一张图片作为 `coverNodeId`。字幕数量由 `subtitleCount` 返回，兼容历史直属视频文件，有效视频单元在数据库层分页。 `durationSeconds` 优先使用媒体固有时长，缺失时可先展示同一视频的已保存播放器时长，异步 `ffprobe` 继续补齐固有时长。
   - `VIDEO` 也会返回直属 `built_in_type=VIDEO` 且 `archive_mode=true` 的子归档目录，`cardKind=collection`，用于前端展示“合集”卡片；该规则只看亲子关系，不递归展开孙级；合集封面同样支持 `coverNodeId` 和第一代图片文件探测
   - `AUDIO` 当前返回归档目录下的歌曲单元：优先支持直属 `built_in_type=AUDIO` 且 `archive_mode=false` 的目录，目录内第一个音频文件作为 `mediaNodeId`，第一个图片文件作为 `coverNodeId`，字幕 / 歌词文件通过 `subtitleCount` 计数，媒体时长通过 `durationSeconds` 返回；历史直属音频媒体文件仍兼容返回且不要求设置内置类型；直属 `AUDIO + archive_mode=true` 子归档不会作为上级合集卡片返回；有效歌曲单元的 `offset / limit` 在数据库层分页。缺失时长由异步 `ffprobe` warmup 补写。
 - `PATCH /api/v1/nodes/:nodeId/archive/built-in-type/batch-set`

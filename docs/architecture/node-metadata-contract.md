@@ -76,7 +76,7 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 - `mediaNodeId`：真正的视频文件节点
 - `coverNodeId`：封面文件节点
 - `subtitleCount`：伴随字幕数量
-- `durationSeconds`：从媒体节点 `__omniflowNodeMetadataV1.media.durationSeconds` 读取的视频或音频时长
+- `durationSeconds` 优先读取媒体节点的 `__omniflowNodeMetadataV1.media.durationSeconds`。普通视频缺少固有时长时，可以用同一媒体节点已有的有限正数 `videoPlayer.duration` 作为展示值，兼容历史播放器状态键。
 - `offset / limit` 必须在数据库层对有效视频单元分页，封面探测、字幕计数和媒体节点识别只面向当前页卡片
 
 当 `cardKind=collection` 时，卡片本身是 `built_in_type=VIDEO` 且 `archive_mode=1` 的直属子目录：
@@ -102,7 +102,7 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 - 需要可用的 `ffprobe`，可通过 `OMNIFLOW_FFPROBE_PATH` 指定
 - 单个探测超时为 4 秒
 - 探测成功后写回媒体节点 `view_meta`
-- 探测失败不影响卡片列表返回；首次响应只返回已经存在的 `durationSeconds`
+- 探测失败不影响卡片列表返回。普通视频可以先展示已保存的播放器时长，同时继续异步探测固有时长。
 
 音频与视频时长探测在数据库事务外执行。探测完成后，短事务锁定媒体节点，基于此时的最新 `view_meta` 合并时长，保留并发更新的标签、播放位置与其他字段；其他请求已经补齐时长时不覆盖其结果。探测期间节点被删除则放弃此次补写。
 
@@ -145,7 +145,7 @@ CLI `of fs configure` 同步提供 `--library-id`、`--expected-updated-at`、`-
 - 单元测试覆盖 `__omniflowNodeMetadataV1.media.durationSeconds` 的解析与写回。
 - 视频归档卡片接口验证已有 duration 时直接返回。
 - 本地有 `ffprobe` 时，可手工验证缺失 duration 的视频卡片在首次读取后写回 `view_meta`，再次读取直接返回 `durationSeconds`。
-- 本地无 `ffprobe` 时，接口仍必须正常返回，只是缺少 `durationSeconds`。
+- 本地无 `ffprobe` 时接口仍正常返回。缺少固有时长的普通视频在保存过有效的播放器时长后仍可显示 `durationSeconds`。
 
 ## 7. 后续维护
 

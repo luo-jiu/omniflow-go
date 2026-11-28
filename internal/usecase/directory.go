@@ -16,6 +16,7 @@ import (
 	domainnode "omniflow-go/internal/domain/node"
 	"omniflow-go/internal/repository"
 	"omniflow-go/internal/storage"
+	"omniflow-go/internal/thumbnail"
 
 	"github.com/google/uuid"
 	"github.com/samber/lo"
@@ -57,6 +58,7 @@ type DirectoryUseCase struct {
 	registry   *storage.StorageRegistry
 	authorizer authz.Authorizer
 	auditLog   audit.Sink
+	thumbnails *thumbnail.Cache
 }
 
 const defaultUploadContentType = "application/octet-stream"
@@ -72,6 +74,7 @@ func NewDirectoryUseCase(
 		registry:   registry,
 		authorizer: authorizer,
 		auditLog:   auditLog,
+		thumbnails: thumbnail.NewCache(),
 	}
 }
 

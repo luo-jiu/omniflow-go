@@ -73,6 +73,18 @@ func shouldWarmupArchiveMediaDuration(builtInType string, mediaNodeID uint64, du
 	return mediaNodeID > 0 && durationSeconds <= 0
 }
 
+func resolveArchiveCardDuration(builtInType, cardKind string, mediaNodeID uint64, mediaViewMeta string) (float64, bool) {
+	if cardKind == "collection" {
+		return 0, false
+	}
+	intrinsicDuration := resolveNodeMediaDurationFromMeta(mediaViewMeta)
+	warmup := shouldWarmupArchiveMediaDuration(builtInType, mediaNodeID, intrinsicDuration)
+	if intrinsicDuration == 0 && builtInType == "VIDEO" && mediaNodeID > 0 {
+		return resolveVideoPlaybackDurationFromMeta(mediaViewMeta), warmup
+	}
+	return intrinsicDuration, warmup
+}
+
 func normalizeArchiveCardOffset(value int) int {
 	if value < 0 {
 		return 0
@@ -152,8 +164,9 @@ func (u *NodeUseCase) ListArchiveCards(
 		if coverNodeID == 0 && builtInType != "AUDIO" {
 			missingParentIDs = append(missingParentIDs, unit.ID)
 		}
-		durationSeconds := resolveNodeMediaDurationFromMeta(unit.MediaViewMeta)
-		if shouldWarmupArchiveMediaDuration(builtInType, unit.MediaNodeID, durationSeconds) {
+		cardKind := normalizeArchiveCardKind(unit.CardKind)
+		durationSeconds, warmup := resolveArchiveCardDuration(builtInType, cardKind, unit.MediaNodeID, unit.MediaViewMeta)
+		if warmup {
 			missingDurationCandidates = append(missingDurationCandidates, archiveMediaDurationWarmupCandidate{
 				MediaNodeID: unit.MediaNodeID,
 			})
@@ -162,7 +175,7 @@ func (u *NodeUseCase) ListArchiveCards(
 			ID:              unit.ID,
 			Name:            unit.Name,
 			SortOrder:       unit.SortOrder,
-			CardKind:        normalizeArchiveCardKind(unit.CardKind),
+			CardKind:        cardKind,
 			ViewMeta:        strings.TrimSpace(unit.ViewMeta),
 			CoverNodeID:     coverNodeID,
 			MediaNodeID:     unit.MediaNodeID,

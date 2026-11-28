@@ -112,6 +112,16 @@ func TestUploadCompletionStatusRouteRequiresAuth(t *testing.T) {
 	}
 }
 
+func TestFileThumbnailRouteRequiresAuth(t *testing.T) {
+	engine := newTestEngine()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/9/library/3/thumbnail", nil)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, req)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("expected thumbnail request to return 401 without auth, got %d", response.Code)
+	}
+}
+
 func TestProtectedRouteRequiresAuthHeaders(t *testing.T) {
 	cfg := &config.Config{
 		App: config.App{
