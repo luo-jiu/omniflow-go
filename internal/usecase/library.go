@@ -112,6 +112,24 @@ func (u *LibraryUseCase) Scroll(ctx context.Context, query ListLibrariesQuery) (
 	}, nil
 }
 
+// Get 返回当前 actor 有读权限的资料库摘要。
+func (u *LibraryUseCase) Get(ctx context.Context, principal actor.Actor, id uint64) (domainlibrary.Library, error) {
+	if err := u.ensureLibrariesConfigured(); err != nil {
+		return domainlibrary.Library{}, err
+	}
+	if u.authorizer == nil {
+		return domainlibrary.Library{}, authz.ErrPermissionDenied
+	}
+	if err := u.AuthorizeRead(ctx, principal, id); err != nil {
+		return domainlibrary.Library{}, err
+	}
+	library, err := u.libraries.FindByID(ctx, id)
+	if errors.Is(err, repository.ErrNotFound) {
+		return domainlibrary.Library{}, ErrNotFound
+	}
+	return library, err
+}
+
 func (u *LibraryUseCase) Create(ctx context.Context, cmd CreateLibraryCommand) (domainlibrary.Library, error) {
 	if err := u.ensureLibrariesConfigured(); err != nil {
 		return domainlibrary.Library{}, err

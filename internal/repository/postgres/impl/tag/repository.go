@@ -40,6 +40,8 @@ func (tagEntity) TableName() string {
 
 type CreateTagInput struct {
 	Name         string
+	Usage        string
+	PresetKey    *string
 	Type         string
 	Scope        string
 	Dimension    string

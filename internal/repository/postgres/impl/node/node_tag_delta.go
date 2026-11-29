@@ -5,26 +5,35 @@ import (
 	"encoding/json"
 	"time"
 
+	"gorm.io/gen/field"
 	"gorm.io/gorm/clause"
 	domainnode "omniflow-go/internal/domain/node"
+	domaintag "omniflow-go/internal/domain/tag"
 	pgmodel "omniflow-go/internal/repository/postgres/model"
 )
 
 // ReadNodeTagState 读取正式关系；调用方事务内持有节点共享锁以取得一致快照。
-func (r *NodeRepository) ReadNodeTagState(ctx context.Context, nodeID, libraryID uint64) (domainnode.TagState, error) {
+func (r *NodeRepository) ReadNodeTagState(ctx context.Context, nodeID, libraryID uint64, usage string) (domainnode.TagState, error) {
 	q := r.query(ctx)
 	n, err := q.Node.WithContext(ctx).Where(q.Node.ID.Eq(toPGInt64(nodeID)), q.Node.LibraryID.Eq(toPGInt64(libraryID))).
 		Clauses(clause.Locking{Strength: "SHARE"}).First()
 	if err != nil {
 		return domainnode.TagState{}, mapDBError(err)
 	}
-	return r.nodeTagState(ctx, n)
+	return r.nodeTagState(ctx, n, usage)
 }
 
-func (r *NodeRepository) nodeTagState(ctx context.Context, n *pgmodel.Node) (domainnode.TagState, error) {
+func (r *NodeRepository) nodeTagState(ctx context.Context, n *pgmodel.Node, usage string) (domainnode.TagState, error) {
 	q := r.query(ctx)
-	rows, err := q.NodeTagRel.WithContext(ctx).Where(q.NodeTagRel.NodeID.Eq(n.ID), q.NodeTagRel.LibraryID.Eq(n.LibraryID)).
-		Order(q.NodeTagRel.TagID).Find()
+	relations := q.NodeTagRel.WithContext(ctx).Where(q.NodeTagRel.NodeID.Eq(n.ID), q.NodeTagRel.LibraryID.Eq(n.LibraryID))
+	if usage != "" {
+		tags := q.Tag
+		// 已绑定的停用与删除定义仍可读取，以便编辑器显式移除它们。
+		ids := tags.WithContext(ctx).Unscoped().Select(tags.ID).
+			Where(tags.Usage.Eq(usage), field.Or(tags.LibraryID.Eq(n.LibraryID), tags.LibraryID.IsNull()))
+		relations = relations.Where(relations.Columns(q.NodeTagRel.TagID).In(ids))
+	}
+	rows, err := relations.Order(q.NodeTagRel.TagID).Find()
 	if err != nil {
 		return domainnode.TagState{}, mapDBError(err)
 	}
@@ -40,7 +49,7 @@ func (r *NodeRepository) nodeTagState(ctx context.Context, n *pgmodel.Node) (dom
 		ParentID: parentIDValue(n.ParentID), TagIDs: ids, AffectedParentIDs: parents}, nil
 }
 
-// ApplyNodeTagDelta 必须在 usecase 事务中调用，只修改明确指定的关系并保留其他 metadata。
+// ApplyNodeTagDelta 必须在 usecase 事务中调用，只修改明确指定的关系与相关内容标签投影。
 func (r *NodeRepository) ApplyNodeTagDelta(ctx context.Context, nodeID, libraryID, ownerID uint64, add, remove []uint64) (domainnode.TagState, error) {
 	q := r.query(ctx)
 	n, err := q.Node.WithContext(ctx).Where(q.Node.ID.Eq(toPGInt64(nodeID)), q.Node.LibraryID.Eq(toPGInt64(libraryID))).
@@ -66,14 +75,20 @@ func (r *NodeRepository) ApplyNodeTagDelta(ctx context.Context, nodeID, libraryI
 	for _, id := range add {
 		addSet[id] = true
 	}
+	hasContentChange := false
 	for _, tag := range tags {
 		if addSet[uint64(tag.ID)] && (tag.LibraryID == nil || *tag.LibraryID != int64(libraryID) || !tag.Enabled || tag.DeletedAt.Valid) {
 			return domainnode.TagState{}, ErrInvalidState
 		}
+		if tag.Usage != domaintag.UsageFileLabel {
+			hasContentChange = true
+		}
 	}
 	var meta map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(n.ViewMeta), &meta); err != nil || meta == nil {
-		return domainnode.TagState{}, ErrInvalidState
+	if hasContentChange {
+		if err := json.Unmarshal([]byte(n.ViewMeta), &meta); err != nil || meta == nil {
+			return domainnode.TagState{}, ErrInvalidState
+		}
 	}
 	if len(remove) > 0 {
 		_, err = q.NodeTagRel.WithContext(ctx).Where(q.NodeTagRel.NodeID.Eq(n.ID), q.NodeTagRel.LibraryID.Eq(n.LibraryID),
@@ -93,15 +108,22 @@ func (r *NodeRepository) ApplyNodeTagDelta(ctx context.Context, nodeID, libraryI
 			return domainnode.TagState{}, mapDBError(err)
 		}
 	}
-	state, err := r.nodeTagState(ctx, n)
+	state, err := r.nodeTagState(ctx, n, "")
 	if err != nil {
 		return domainnode.TagState{}, err
 	}
-	meta["tagIds"], err = json.Marshal(state.TagIDs)
+	// 文件标签只存直接关系。旧查看器按照投影中的内容标签决定是否展示自由文本。
+	if !hasContentChange {
+		return state, nil
+	}
+	content, err := r.nodeTagState(ctx, n, domaintag.UsageContent)
 	if err != nil {
 		return domainnode.TagState{}, err
 	}
-	// 明确编辑正式标签后清除旧自由文本，避免清空标签时旧文本再次出现。
+	meta["tagIds"], err = json.Marshal(content.TagIDs)
+	if err != nil {
+		return domainnode.TagState{}, err
+	}
 	delete(meta, "tag")
 	encoded, err := json.Marshal(meta)
 	if err != nil {

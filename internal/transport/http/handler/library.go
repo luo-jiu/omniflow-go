@@ -61,6 +61,26 @@ func (h *LibraryHandler) Scroll(ctx *gin.Context) {
 	Success(ctx, result)
 }
 
+// Get 按 ID 获取资料库摘要。
+func (h *LibraryHandler) Get(ctx *gin.Context) {
+	var uri struct {
+		LibraryID uint64 `uri:"libraryId" binding:"required"`
+	}
+	if !BindURI(ctx, &uri) {
+		return
+	}
+	if h.libraryUseCase == nil {
+		InternalError(ctx, "library service not configured")
+		return
+	}
+	result, err := h.libraryUseCase.Get(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID)
+	if err != nil {
+		HandleUseCaseError(ctx, err)
+		return
+	}
+	Success(ctx, result)
+}
+
 // Create 创建资料库。
 func (h *LibraryHandler) Create(ctx *gin.Context) {
 	dryRun, ok := QueryBool(ctx, false, "dryRun", "dry_run")

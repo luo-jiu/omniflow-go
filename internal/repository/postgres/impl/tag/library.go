@@ -8,6 +8,7 @@ import (
 
 	domaintag "omniflow-go/internal/domain/tag"
 	pgmodel "omniflow-go/internal/repository/postgres/model"
+	pgquery "omniflow-go/internal/repository/postgres/query"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -15,12 +16,14 @@ import (
 
 // LibraryTagFilter 是经 usecase 验证后的库内标签筛选条件。
 type LibraryTagFilter struct {
-	LibraryID uint64
-	Keyword   string
-	Dimension string
-	Enabled   *int
-	IDs       []uint64
-	NodeID    uint64
+	LibraryID   uint64
+	Keyword     string
+	Dimension   string
+	Usage       string `json:",omitempty"`
+	PresetsOnly bool   `json:",omitempty"`
+	Enabled     *int
+	IDs         []uint64
+	NodeID      uint64
 }
 
 // LibraryTagPatch 使用指针区分省略字段与清空可选内容。
@@ -52,6 +55,12 @@ func libraryTagQuery(db *gorm.DB, filter LibraryTagFilter, after uint64, limit i
 	if filter.Dimension != "" {
 		q = q.Where("dimension = ?", filter.Dimension)
 	}
+	if filter.Usage != "" {
+		q = q.Where("usage = ?", filter.Usage)
+	}
+	if filter.PresetsOnly {
+		q = q.Where("preset_key IS NOT NULL")
+	}
 	if filter.Enabled != nil {
 		q = q.Where("enabled = ?", *filter.Enabled == 1)
 	}
@@ -77,6 +86,9 @@ func (r *TagRepository) ListLibraryTags(ctx context.Context, filter LibraryTagFi
 	// 两个独立有界查询避免旧 name 兼容分支的 OR 干扰库标签名称索引。
 	rows := make([]*pgmodel.Tag, 0, limit*2)
 	for _, legacy := range []bool{false, true} {
+		if legacy && (filter.Usage == domaintag.UsageFileLabel || filter.PresetsOnly) {
+			continue
+		}
 		var part []*pgmodel.Tag
 		if err := libraryTagQuery(db, filter, after, limit, legacy).Find(&part).Error; err != nil {
 			return nil, mapDBError(err)
@@ -108,14 +120,48 @@ func (r *TagRepository) CreateLibraryTag(ctx context.Context, libraryID, ownerID
 		"color": input.Color, "text_color": input.TextColor, "sort_order": int32(input.SortOrder),
 		"enabled": input.Enabled == 1, "description": input.Description,
 	}
-	if err := r.dbWithContext(ctx).Model(&pgmodel.Tag{}).Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(values).Error; err != nil {
+	db := r.dbWithContext(ctx).Model(&pgmodel.Tag{}).
+		Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}})
+	if input.Usage != "" && input.Usage != domaintag.UsageContent {
+		values["usage"] = input.Usage
+	}
+	if input.PresetKey != nil {
+		existing, err := r.findLibraryPreset(ctx, libraryID, *input.PresetKey)
+		if err == nil {
+			return existing, nil
+		}
+		if err != ErrNotFound {
+			return domaintag.Tag{}, err
+		}
+		values["preset_key"] = *input.PresetKey
+		db = db.Clauses(clause.OnConflict{
+			Columns:     []clause.Column{{Name: "library_id"}, {Name: "preset_key"}},
+			TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Neq{Column: clause.Column{Name: "preset_key"}, Value: nil}}},
+			DoNothing:   true,
+		})
+	}
+	created := db.Create(values)
+	if err := created.Error; err != nil {
 		return domaintag.Tag{}, mapDBError(err)
+	}
+	if input.PresetKey != nil && created.RowsAffected == 0 {
+		return r.findLibraryPreset(ctx, libraryID, *input.PresetKey)
 	}
 	id, ok := values["id"].(int64)
 	if !ok || id <= 0 {
 		return domaintag.Tag{}, ErrInvalidState
 	}
 	return r.FindLibraryTag(ctx, libraryID, uint64(id), false)
+}
+
+func (r *TagRepository) findLibraryPreset(ctx context.Context, libraryID uint64, key string) (domaintag.Tag, error) {
+	q := pgquery.Use(r.dbWithContext(ctx))
+	tags := q.Tag
+	row, err := tags.WithContext(ctx).Where(tags.LibraryID.Eq(int64(libraryID)), tags.PresetKey.Eq(key)).First()
+	if err != nil {
+		return domaintag.Tag{}, mapDBError(err)
+	}
+	return libraryTagDomain(row), nil
 }
 
 // FindLibraryTag 按资料库边界读取定义；更新事务内可加行锁。
@@ -191,8 +237,13 @@ func libraryTagDomain(row *pgmodel.Tag) domaintag.Tag {
 		ownerID = &value
 	}
 	created, updated := row.CreatedAt, row.UpdatedAt
+	usage := row.Usage
+	if usage == "" {
+		usage = domaintag.UsageContent
+	}
 	return domaintag.Tag{ID: uint64(row.ID), LibraryID: libraryID, Deleted: row.DeletedAt.Valid,
 		Name: row.Name, Type: "GENERAL", Scope: "resource", Dimension: row.Dimension, TargetKinds: []string{},
+		Usage: usage, PresetKey: row.PresetKey,
 		OwnerUserID: ownerID, Color: row.Color, TextColor: row.TextColor, SortOrder: int(row.SortOrder),
 		Enabled: toAPIEnabled(row.Enabled), Description: row.Description, CreatedAt: &created, UpdatedAt: &updated}
 }

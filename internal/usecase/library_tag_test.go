@@ -68,10 +68,64 @@ func TestLibraryTagAuthorizationPrecedesDataAccess(t *testing.T) {
 	_, createErr := u.CreateLibraryTag(context.Background(), LibraryTagCreateCommand{Actor: principal, LibraryID: 3, Name: "test"})
 	_, updateErr := u.UpdateLibraryTag(context.Background(), LibraryTagUpdateCommand{Actor: principal, LibraryID: 3, TagID: 1})
 	deleteErr := u.DeleteLibraryTag(context.Background(), LibraryTagDeleteCommand{Actor: principal, LibraryID: 3, TagID: 1})
-	for _, err := range []error{readErr, createErr, updateErr, deleteErr} {
+	_, badgeErr := u.ListFileLabelBadges(context.Background(), principal, 3, []uint64{9})
+	for _, err := range []error{readErr, createErr, updateErr, deleteErr, badgeErr} {
 		if !errors.Is(err, authz.ErrPermissionDenied) {
 			t.Fatalf("permission bypass: %v", err)
 		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLibraryFileLabelPresetReuseAndDeletion(t *testing.T) {
+	u, mock := newLibraryTagTest(t)
+	presetRows := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"id", "library_id", "name", "usage", "preset_key"}).
+			AddRow(11, 3, "我的红色", "file_label", "red")
+	}
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT .* FROM "tags" .*"preset_key"`).
+		WithArgs(int64(3), "red", 1).
+		WillReturnRows(presetRows())
+	mock.ExpectCommit()
+	principal := actor.Actor{ID: "7", Kind: actor.KindUser}
+	tag, err := u.CreateLibraryTag(context.Background(), LibraryTagCreateCommand{
+		Actor: principal, LibraryID: 3, Name: "红色", Usage: "file_label", PresetKey: "red",
+	})
+	if err != nil || tag.ID != 11 || tag.Name != "我的红色" || tag.PresetKey == nil || *tag.PresetKey != "red" {
+		t.Fatalf("preset reuse: %+v, %v", tag, err)
+	}
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR UPDATE`).WillReturnRows(presetRows())
+	mock.ExpectRollback()
+	if err := u.DeleteLibraryTag(context.Background(), LibraryTagDeleteCommand{
+		Actor: principal, LibraryID: 3, TagID: 11,
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("preset deletion: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLibraryFileLabelBadgesAreGroupedAndOrderedByRecentBinding(t *testing.T) {
+	u, mock := newLibraryTagTest(t)
+	mock.ExpectQuery(`SELECT .* FROM "node_tag_rel" INNER JOIN "tags" .* INNER JOIN "nodes" .*`+
+		`"tags"\."usage" = .*"tags"\."deleted_at" IS NULL.*"nodes"\."deleted_at" IS NULL `+
+		`ORDER BY "node_tag_rel"\."node_id", ?"node_tag_rel"\."created_at" DESC, ?"node_tag_rel"\."id" DESC$`).
+		WithArgs(int64(3), int64(9), int64(10), "file_label").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "id", "name", "color", "enabled", "preset_key"}).
+			AddRow(9, 16, "留给家人", "#123456", false, nil).
+			AddRow(9, 15, "红", "#ff1111", true, "red").
+			AddRow(10, 15, "红", "#ff1111", true, "red"))
+	result, err := u.ListFileLabelBadges(context.Background(), actor.Actor{}, 3, []uint64{9, 10, 9})
+	if err != nil || len(result.Entries) != 2 ||
+		result.Entries[0].NodeID != 9 || len(result.Entries[0].Tags) != 2 ||
+		result.Entries[0].Tags[0].ID != 16 || result.Entries[0].Tags[0].Enabled != 0 ||
+		result.Entries[0].Tags[1].ID != 15 || result.Entries[1].NodeID != 10 {
+		t.Fatalf("badges: %+v, %v", result, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

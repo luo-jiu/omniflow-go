@@ -11,6 +11,16 @@ of tag rm --library-id 3 --id 12 --dry-run --json
 
 查询按服务端游标分页，续页传 `--cursor <nextCursor>` 并保留筛选条件；不自动拉完整词表。`update` 仅修改指定字段，标签适用于库内文件、目录和作品，不需要传 ASMR/漫画等资源分类。以上 ID 仅为示例，验证使用非首个资料库。
 
+按 ID 查看资料库摘要、列出该库已创建的七色预设，以及批量读取节点的文件标签：
+
+```bash
+of lib get --library-id 3 --json
+of tag ls --library-id 3 --usage file_label --presets-only --json
+of tag badges --library-id 3 --node-ids 12,15 --json
+```
+
+`tag badges` 按最近绑定的顺序返回色点。单个节点可用 `of fs tags --library-id 3 --node-id 12 --usage content --json` 单独查看内容标签。
+
 批量改名：`of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json`；回执核对：`of fs rename-status --library-id 3 --operation-id <uuid> --json`。proposal.json 保存完整旧值和新主体名的 items 数组；详见 [条件批量改名契约](node-conditional-rename.md)。
 
 节点标签：`of fs tags --library-id 3 --node-id 9 --json`；增删预演：`of fs tags-update --library-id 3 --node-id 9 --add-tag-ids 2 --remove-tag-ids 4 --dry-run --json`。见 [节点标签增量契约](node-tag-delta.md)。

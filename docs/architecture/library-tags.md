@@ -1,10 +1,12 @@
 # 资料库标签与分页检索
 
-更新时间：2026-10-02
+更新时间：2026-11-29
 
 ## 事实与边界
 
 资源标签定义和节点标签关系均属于资料库，分别使用资料库读、写权限。定义仍保存在 `tags`，`library_id` 为空的旧账号/UI 标签保留兼容。新资源标签不再要求 `type/resourceKind/targetKinds`：对外兼容字段统一为 `GENERAL/resource/null/[]`。`dimension` 是可选的自由分类，默认 `custom`，允许中文，首尾去空白并转小写，最多 64 个字符。
+
+库标签通过 `usage` 标识文件标签（`file_label`）或内容标签（`content`）。历史库标签与兼容定义归入内容标签，既有标签 ID 和关系保留。七色预设使用固定 `presetKey`，允许改名、换色和停用。颜色用于显示，关系始终绑定标签 ID。
 
 `node_tag_rel` 是直接关系的唯一事实源，标签不自动继承。新增库标签不再校验旧 `tag_bind_policies/node_resource_targets`。旧 UI、资源类型投影和历史绑定策略暂不删除；它们不决定库标签能否贴到一个节点。
 
@@ -16,6 +18,8 @@
 | --- | --- |
 | `keyword` | 名称字面子串，不区分大小写，`%/_` 不作为通配符 |
 | `dimension` | 分类精确匹配 |
+| `usage` | 可选 `file_label/content`，省略时返回全部用途 |
+| `presetsOnly` | 仅列出已创建的七色文件标签，接受 `1` 或 `true` |
 | `enabled` | 可选 `0/1`；省略包括停用标签 |
 | `limit/cursor` | 默认 50，最多 100；按 ID 升序 keyset 分页 |
 | `ids` | 最多 100 个逗号分隔正整数，用于已选标签回显 |
@@ -23,20 +27,24 @@
 
 常规词表不返回软删除定义；`ids/nodeId` 回显允许包含停用和软删除定义，返回 `deleted` 标记，让用户可以看见并移除失效关系。兼容尚未迁移的库时，仅能解析该库实际绑定的旧资源定义，不会返回其他库未绑定的账号词表。兼容定义投影请求的 `libraryId` 并标记 `legacy=true`，仅用于显示与移除既有绑定，不可新增绑定或通过库定义 API 修改。`nodeId` 必须属于授权库且未删除。
 
-游标绑定规范化查询，每次续页仍重新授权。分页不是事务快照；并发新增、删除可能影响后续页面。服务端限制返回数量，不保证热门标签、短关键词和复杂筛选无需大量数据库工作；性能必须结合代表数据与查询计划验证。
+游标绑定规范化查询，每次续页仍重新授权。分页仅反映每次读取时的状态，并发新增、删除可能影响后续页面。服务端限制返回数量，热门标签、短关键词和复杂筛选的性能需结合代表数据与查询计划验证。
+
+`GET /api/v1/nodes/file-labels?libraryId=3&nodeIds=12,15` 批量返回 `{entries:[{nodeId,tags:[{id,name,color,enabled,presetKey?}]}]}`，每次最多 100 个节点。只返回授权库中仍可见的节点及其有效文件标签定义，停用的已绑定定义仍可回显。无可回显标签的节点省略。每个节点的标签按绑定时间从新到旧排列，同一时间按关系 ID 降序。重复添加已有关系保留其位置，移除后再绑定会产生新关系。
 
 ## 写入
 
-- `POST /api/v1/tags` 请求包含 `libraryId/name`，可选 `dimension/color/textColor/sortOrder/enabled/description`。
+- `POST /api/v1/tags` 请求包含 `libraryId/name`，可选 `dimension/color/textColor/sortOrder/enabled/description`。`usage` 默认 `content`。创建文件标签可传 `usage=file_label`。七色快捷项按需创建，可传 `presetKey` 为 `red/orange/yellow/green/blue/indigo/violet`。并发执行或重复创建同库同键的预设返回已有定义。
 - `PUT /api/v1/tags/:tagId` 包含 `libraryId`，其他字段按实际出现的字段更新，不因省略而重置；`textColor/description` 的 null 或空字符串表示清空。
-- `DELETE /api/v1/tags/:tagId?libraryId=3` 软删除定义，保留既有关系供失效回显与清理。
+- `DELETE /api/v1/tags/:tagId?libraryId=3` 软删除自定义标签定义，保留既有关系供失效回显与清理。删除七色预设返回 409，可改用停用。
 - 写入沿用 `dryRun=true`，执行同一校验、数据库写入后回滚，不返回已提交成功。
-- 同库、同分类、数据库规范化名称的有效定义唯一；新创建/改名冲突返回 409，不自动合并。
+- 同库、同用途、同分类的有效定义按数据库规范化名称保持唯一。预设和自定义文件标签各有名称空间，因此创建同名自定义文件标签后仍可启用该色预设。名称冲突返回 409。
 - 名称先去首尾空白，最多 64 个字符。`normalized_name` 由数据库 `lower(btrim(name))` 触发器统一维护，避免运行时与迁移的大小写规则漂移。
 
-节点继续使用 GET/PATCH `/nodes/:nodeId/tags`。新增只能使用本库可用定义（不包含 legacy）；移除允许清理停用或软删除定义。`PUT /nodes/:nodeId` 的 `viewMeta.tagIds` 不再修改正式关系，服务端忽略传来的该字段并保留节点行锁内的当前投影。旧 viewer 必须迁移到 delta 接口才能主动改标签。显式标签增删同时移除旧 `viewMeta.tag` 文本，避免空选区重新显示旧文本；普通 PUT 也只保留当前旧文本，防止陈旧快照复活它。
+节点继续使用 GET/PATCH `/nodes/:nodeId/tags`。使用 GET 的 `usage` 参数可获取指定用途的权威关系。新增只能使用本库可用定义，移除允许清理停用或软删除定义。正式绑定须使用 PATCH，`PUT /nodes/:nodeId` 保留节点行锁内的当前标签投影。内容标签的显式增删同时移除旧 `viewMeta.tag`，文件标签操作保留旧文本。普通 PUT 也只保留当前旧文本，防止陈旧快照复活它。
 
 ## 迁移与恢复
+
+前置结构完成后执行 `docs/schema/2026-11-29-file-labels.sql`，为前述定义增加用途与预设键。脚本可重跑。部署新版服务前需对目标数据库完成该迁移。
 
 迁移脚本为 `docs/schema/2026-10-02-library-tags.sql`，必须显式传 `library_id`。本地开发验证禁止选择第一个资料库。表结构变更为全局；脚本仅修改选定库相关资源数据。
 

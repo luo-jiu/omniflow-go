@@ -4,6 +4,8 @@
 
 新增 GET/PATCH `/api/v1/nodes/:nodeId/tags`：正式标签关系读取与原子增删，支持 dryRun，见 [节点标签增量契约](../architecture/node-tag-delta.md)。
 
+文件标签与内容标签共用现有资料库定义和节点关系。词表与节点读接口支持 `usage`，词表支持七色预设按需创建与预设筛选。新增 `GET /api/v1/nodes/file-labels` 批量返回同库节点的文件标签色点，每个节点按最近绑定顺序排列。CLI 对应 `of tag ls/create/badges` 和 `of fs tags`。详见 [资料库标签](../architecture/library-tags.md)。
+
 新增条件文本保存 `PUT /api/v1/nodes/:nodeId/content/conditional`，CLI 对应 `of fs write`。详见 [文件内容条件写入](../architecture/conditional-file-write.md)。
 
 新增只读 `POST /api/v1/nodes/metadata/query`，支持根目录、单节点、分页子节点与子树搜索；CLI 对应 `of fs browse`。不改变现有节点 API，不访问 MinIO 或修复根节点。详见 [节点元数据查询契约](../architecture/node-metadata-query.md)。本机真实 PostgreSQL 目录分页、子树搜索及路径解析已验收，云端镜像未发布。
@@ -43,7 +45,7 @@ Go 后端当前 `/api/v1` 接口功能已覆盖核心业务，并包含 Go 侧�
 |---|---|
 | Auth | login/status/logout |
 | User | me、公开用户、注册、更新、密码、头像、用户名可用性、跨设备偏好 |
-| Library | scroll/create/update/delete |
+| Library | scroll/get/create/update/delete。摘要使用 `GET /api/v1/libraries/:libraryId`，CLI 对应 `of lib get`。 |
 | Node | 创建、查询、树关系、路径、移动、重命名、回收站、归档批量能力 |
 | File/Directory | 上传、链接、批量链接 |
 | Tag | 类型、列表、创建、更新、删除；标签定义支持 `scope / dimension / resourceKind` 多维字段 |

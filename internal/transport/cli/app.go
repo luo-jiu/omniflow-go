@@ -228,7 +228,7 @@ func (a *App) buildCommandTree() *command {
 	lib := &command{
 		Name:     "lib",
 		Summary:  "Library commands",
-		Usage:    "of lib <ls> [flags]",
+		Usage:    "of lib <ls|get> [flags]",
 		Children: map[string]*command{},
 	}
 	lib.Children["ls"] = &command{
@@ -248,6 +248,13 @@ func (a *App) buildCommandTree() *command {
 		Run: a.runLibraryList,
 	}
 	root.Children["lib"] = lib
+	lib.Children["get"] = &command{
+		Name:    "get",
+		Summary: "按 ID 查询资料库摘要",
+		Usage:   "of lib get --library-id <id> [flags]",
+		Flags:   []string{"--library-id <id> required library ID", "--base-url <url> API base URL", "--json JSON output"},
+		Run:     a.runLibraryGet,
+	}
 
 	fs := &command{
 		Name:     "fs",
@@ -318,8 +325,8 @@ func (a *App) buildCommandTree() *command {
 		Run:      a.runFSRenameStatus,
 	}
 	fs.Children["tags"] = &command{
-		Name: "tags", Summary: "读取节点直接标签", Usage: "of fs tags --library-id <id> --node-id <id> [--json] [--base-url <url>]",
-		Flags: []string{"--library-id <id> library id", "--node-id <id> node id", "--json JSON output", "--base-url <url> API base URL"},
+		Name: "tags", Summary: "读取节点直接标签", Usage: "of fs tags --library-id <id> --node-id <id> [flags]",
+		Flags: []string{"--library-id <id> library id", "--node-id <id> node id", "--usage <content|file_label> filter by tag usage", "--json JSON output", "--base-url <url> API base URL"},
 		Run:   a.runFSTags,
 	}
 	fs.Children["tags-update"] = &command{

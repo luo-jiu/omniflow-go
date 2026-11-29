@@ -5,10 +5,40 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestRunLibraryGetSuccessJSON(t *testing.T) {
+	t.Setenv(envUsername, "tester")
+	t.Setenv(envToken, "test-token")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/libraries/42" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.RequestURI())
+		}
+		if r.Header.Get("username") != "tester" || r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Error("missing library read credentials")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"code":"0","data":{"id":42,"userId":7,"name":"素材库","starred":true}}`)
+	}))
+	defer server.Close()
+
+	var stdout, stderr bytes.Buffer
+	args := []string{"lib", "get", "--base-url", server.URL, "--library-id", "42", "--json"}
+	if code := NewApp(&stdout, &stderr).Run(args); code != 0 {
+		t.Fatalf("lib get exited %d: %s", code, stderr.String())
+	}
+	var summary Library
+	if err := json.Unmarshal(stdout.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary != (Library{ID: 42, UserID: 7, Name: "素材库", Starred: true}) {
+		t.Fatalf("unexpected library summary: %+v", summary)
+	}
+}
 
 func TestRunFSWriteHelpAndInvalidArguments(t *testing.T) {
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}

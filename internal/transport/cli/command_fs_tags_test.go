@@ -12,6 +12,7 @@ import (
 
 func TestNodeTagDeltaClientContract(t *testing.T) {
 	client := NewClient("http://example.test", "tester", "test-token")
+	expectedUsage := ""
 	client.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/api/v1/nodes/9/tags" || r.Header.Get("Authorization") != "Bearer test-token" {
 			t.Fatal(r.URL)
@@ -29,6 +30,8 @@ func TestNodeTagDeltaClientContract(t *testing.T) {
 			}
 		} else if r.Method != "GET" || r.URL.Query().Get("libraryId") != "3" {
 			t.Fatal(r.URL)
+		} else if r.URL.Query().Get("usage") != expectedUsage {
+			t.Fatal(r.URL)
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"code":"0","data":{"nodeId":9,"tagIds":[2]}}`))}, nil
 	})
@@ -36,6 +39,10 @@ func TestNodeTagDeltaClientContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := client.ReadNodeTags(context.Background(), 9, 3); err != nil {
+		t.Fatal(err)
+	}
+	expectedUsage = "content"
+	if _, err := client.readNodeTagsByUsage(context.Background(), 9, 3, "content"); err != nil {
 		t.Fatal(err)
 	}
 }

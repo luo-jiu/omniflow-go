@@ -6,6 +6,8 @@
 
 新增 `fs tags` / `fs tags-update`，支持正式节点标签查询、原子增删及 dry-run，见 [节点标签增量契约](../architecture/node-tag-delta.md)。
 
+`tag ls/create` 支持文件标签用途和七色预设，`tag badges` 批量读取节点色点，`fs tags --usage` 按用途读节点标签，`lib get` 按 ID 读取资料库摘要。详见 [资料库标签契约](../architecture/library-tags.md)。
+
 更新时间：2026-08-04
 状态：M1-M4 已完成，M5 路径体验层进行中
 

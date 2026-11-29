@@ -19,6 +19,7 @@ type LibraryTagCreateCommand struct {
 	Actor                                          actor.Actor
 	LibraryID                                      uint64
 	Name, Dimension, Color, TextColor, Description string
+	Usage, PresetKey                               string
 	SortOrder, Enabled                             *int
 	DryRun                                         bool
 }
@@ -45,6 +46,27 @@ func normalizeLibraryTagName(raw string) (string, error) {
 		return "", fmt.Errorf("%w: name must contain 1 to 64 characters", ErrInvalidArgument)
 	}
 	return value, nil
+}
+
+func normalizeLibraryTagUsage(rawUsage, rawPreset string) (string, *string, error) {
+	usage := strings.TrimSpace(rawUsage)
+	if usage == "" {
+		usage = domaintag.UsageContent
+	}
+	key := strings.TrimSpace(rawPreset)
+	if usage != domaintag.UsageContent && usage != domaintag.UsageFileLabel {
+		return "", nil, fmt.Errorf("%w: invalid tag usage", ErrInvalidArgument)
+	}
+	if key == "" {
+		return usage, nil, nil
+	}
+	if usage == domaintag.UsageFileLabel {
+		switch key {
+		case "red", "orange", "yellow", "green", "blue", "indigo", "violet":
+			return usage, &key, nil
+		}
+	}
+	return "", nil, fmt.Errorf("%w: invalid tag presetKey", ErrInvalidArgument)
 }
 
 func normalizeLibraryTagDimension(raw string) (string, error) {
@@ -103,6 +125,10 @@ func (u *TagUseCase) CreateLibraryTag(ctx context.Context, cmd LibraryTagCreateC
 	if err != nil {
 		return result, err
 	}
+	usage, preset, err := normalizeLibraryTagUsage(cmd.Usage, cmd.PresetKey)
+	if err != nil {
+		return result, err
+	}
 	dimension, err := normalizeLibraryTagDimension(cmd.Dimension)
 	if err != nil {
 		return result, err
@@ -129,7 +155,8 @@ func (u *TagUseCase) CreateLibraryTag(ctx context.Context, cmd LibraryTagCreateC
 	err = u.withinMutationTx(ctx, cmd.DryRun, func(txCtx context.Context) error {
 		var writeErr error
 		result, writeErr = u.tags.CreateLibraryTag(txCtx, cmd.LibraryID, ownerID, repository.CreateTagInput{
-			Name: name, Dimension: dimension, Color: color, TextColor: textColor, Description: description, Enabled: enabled, SortOrder: normalizeSortOrder(cmd.SortOrder)})
+			Name: name, Dimension: dimension, Usage: usage, PresetKey: preset, Color: color, TextColor: textColor,
+			Description: description, Enabled: enabled, SortOrder: normalizeSortOrder(cmd.SortOrder)})
 		return writeErr
 	})
 	slog.InfoContext(ctx, "tag.library.create", "library_id", cmd.LibraryID, "tag_id", result.ID, "mode", resolveMutationMode(cmd.DryRun), "success", err == nil)
@@ -220,7 +247,16 @@ func (u *TagUseCase) DeleteLibraryTag(ctx context.Context, cmd LibraryTagDeleteC
 	if err := u.prepareLibraryTagMutation(ctx, cmd.Actor, cmd.LibraryID, cmd.TagID); err != nil {
 		return err
 	}
-	err := u.withinMutationTx(ctx, cmd.DryRun, func(txCtx context.Context) error { return u.tags.DeleteLibraryTag(txCtx, cmd.LibraryID, cmd.TagID) })
+	err := u.withinMutationTx(ctx, cmd.DryRun, func(txCtx context.Context) error {
+		tag, err := u.tags.FindLibraryTag(txCtx, cmd.LibraryID, cmd.TagID, true)
+		if err != nil {
+			return err
+		}
+		if tag.PresetKey != nil {
+			return fmt.Errorf("%w: file label presets can be disabled but cannot be deleted", ErrConflict)
+		}
+		return u.tags.DeleteLibraryTag(txCtx, cmd.LibraryID, cmd.TagID)
+	})
 	slog.InfoContext(ctx, "tag.library.delete", "library_id", cmd.LibraryID, "tag_id", cmd.TagID, "mode", resolveMutationMode(cmd.DryRun), "success", err == nil)
 	return mapLibraryTagError(err)
 }

@@ -26,8 +26,16 @@ func (c *Client) UpdateNodeTags(ctx context.Context, nodeID uint64, req NodeTagD
 
 // ReadNodeTags 读取正式节点标签关系。
 func (c *Client) ReadNodeTags(ctx context.Context, nodeID, libraryID uint64) (map[string]any, error) {
+	return c.readNodeTagsByUsage(ctx, nodeID, libraryID, "")
+}
+
+func (c *Client) readNodeTagsByUsage(ctx context.Context, nodeID, libraryID uint64, usage string) (map[string]any, error) {
+	query := url.Values{"libraryId": {strconv.FormatUint(libraryID, 10)}}
+	if usage != "" {
+		query.Set("usage", usage)
+	}
 	var out map[string]any
-	err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/nodes/%d/tags", nodeID), url.Values{"libraryId": {strconv.FormatUint(libraryID, 10)}}, nil, true, &out)
+	err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/nodes/%d/tags", nodeID), query, nil, true, &out)
 	return out, err
 }
 
@@ -55,7 +63,7 @@ func (a *App) runFSTagsUpdate(args []string) error { return a.runNodeTags(args, 
 func (a *App) runNodeTags(args []string, write bool) error {
 	fs := a.newFlagSet("fs tags")
 	var nodeID, libraryID uint64
-	var baseURL, add, remove string
+	var baseURL, add, remove, usage string
 	var dryRun, jsonOut bool
 	fs.Uint64Var(&nodeID, "node-id", 0, "node id (required)")
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id (required)")
@@ -65,6 +73,8 @@ func (a *App) runNodeTags(args []string, write bool) error {
 		fs.StringVar(&add, "add-tag-ids", "", "comma-separated tag IDs to add")
 		fs.StringVar(&remove, "remove-tag-ids", "", "comma-separated tag IDs to remove")
 		fs.BoolVar(&dryRun, "dry-run", false, "validate and roll back")
+	} else {
+		fs.StringVar(&usage, "usage", "", "content or file_label")
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -74,6 +84,9 @@ func (a *App) runNodeTags(args []string, write bool) error {
 	}
 	if nodeID == 0 || libraryID == 0 {
 		return errors.New("--node-id and --library-id are required")
+	}
+	if usage != "" && usage != "content" && usage != "file_label" {
+		return errors.New("--usage must be content or file_label")
 	}
 	addIDs, err := parseTagDeltaIDs(add)
 	if err != nil {
@@ -101,7 +114,7 @@ func (a *App) runNodeTags(args []string, write bool) error {
 	if write {
 		out, err = client.UpdateNodeTags(context.Background(), nodeID, NodeTagDeltaRequest{LibraryID: libraryID, AddTagIDs: addIDs, RemoveTagIDs: removeIDs}, dryRun)
 	} else {
-		out, err = client.ReadNodeTags(context.Background(), nodeID, libraryID)
+		out, err = client.readNodeTagsByUsage(context.Background(), nodeID, libraryID, usage)
 	}
 	if err != nil {
 		return err

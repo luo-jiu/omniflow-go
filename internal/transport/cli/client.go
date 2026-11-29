@@ -486,6 +486,13 @@ func (c *Client) ScrollLibraries(ctx context.Context, lastID uint64, size int) (
 	return out, err
 }
 
+// GetLibrary 按 ID 获取资料库摘要。
+func (c *Client) GetLibrary(ctx context.Context, libraryID uint64) (Library, error) {
+	var out Library
+	err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/libraries/%d", libraryID), nil, nil, true, &out)
+	return out, err
+}
+
 func (c *Client) GetLibraryRootNodeID(ctx context.Context, libraryID uint64) (uint64, error) {
 	var out uint64
 	err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/nodes/library/%d/root", libraryID), nil, nil, true, &out)

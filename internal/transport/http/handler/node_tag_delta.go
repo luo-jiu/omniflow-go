@@ -45,6 +45,7 @@ func (h *NodeHandler) ReadNodeTags(ctx *gin.Context) {
 	}
 	var req struct {
 		LibraryID uint64 `form:"libraryId" binding:"required"`
+		Usage     string `form:"usage"`
 	}
 	if err := ctx.ShouldBindQuery(&req); err != nil {
 		BadRequest(ctx, err.Error())
@@ -54,7 +55,7 @@ func (h *NodeHandler) ReadNodeTags(ctx *gin.Context) {
 		InternalError(ctx, "node service not configured")
 		return
 	}
-	result, err := h.nodeUseCase.ReadNodeTags(ctx.Request.Context(), actorFromContext(ctx), uri.NodeID, req.LibraryID)
+	result, err := h.nodeUseCase.ReadNodeTags(ctx.Request.Context(), actorFromContext(ctx), uri.NodeID, req.LibraryID, req.Usage)
 	if err != nil {
 		HandleUseCaseError(ctx, err)
 		return

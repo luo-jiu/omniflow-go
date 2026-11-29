@@ -9,6 +9,7 @@ import (
 
 	"omniflow-go/internal/actor"
 	domainnode "omniflow-go/internal/domain/node"
+	domaintag "omniflow-go/internal/domain/tag"
 	"omniflow-go/internal/repository"
 )
 
@@ -85,9 +86,12 @@ func (u *NodeUseCase) UpdateNodeTags(ctx context.Context, cmd NodeTagDeltaComman
 }
 
 // ReadNodeTags 使用正式关系表读取当前资料库节点标签。
-func (u *NodeUseCase) ReadNodeTags(ctx context.Context, principal actor.Actor, nodeID, libraryID uint64) (domainnode.TagState, error) {
+func (u *NodeUseCase) ReadNodeTags(ctx context.Context, principal actor.Actor, nodeID, libraryID uint64, usage string) (domainnode.TagState, error) {
 	if nodeID == 0 || libraryID == 0 || nodeID > math.MaxInt64 || libraryID > math.MaxInt64 {
 		return domainnode.TagState{}, ErrInvalidArgument
+	}
+	if usage != "" && usage != domaintag.UsageContent && usage != domaintag.UsageFileLabel {
+		return domainnode.TagState{}, fmt.Errorf("%w: invalid tag usage", ErrInvalidArgument)
 	}
 	if err := u.ensureNodesConfigured(); err != nil {
 		return domainnode.TagState{}, err
@@ -101,7 +105,7 @@ func (u *NodeUseCase) ReadNodeTags(ctx context.Context, principal actor.Actor, n
 	var result domainnode.TagState
 	err := u.withinTx(ctx, func(txCtx context.Context) error {
 		var readErr error
-		result, readErr = u.nodes.ReadNodeTagState(txCtx, nodeID, libraryID)
+		result, readErr = u.nodes.ReadNodeTagState(txCtx, nodeID, libraryID, usage)
 		return readErr
 	})
 	return result, mapNodeTagError(err)

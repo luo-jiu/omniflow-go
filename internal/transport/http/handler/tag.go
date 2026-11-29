@@ -38,6 +38,8 @@ type listTagsQuery struct {
 	Type         string  `form:"type"`
 	Scope        string  `form:"scope"`
 	Dimension    string  `form:"dimension"`
+	Usage        string  `form:"usage"`
+	PresetsOnly  bool    `form:"presetsOnly"`
 	ResourceKind string  `form:"resourceKind"`
 }
 
@@ -51,6 +53,8 @@ type tagCreateRequest struct {
 	Type         string   `json:"type"`
 	Scope        string   `json:"scope"`
 	Dimension    string   `json:"dimension"`
+	Usage        string   `json:"usage"`
+	PresetKey    string   `json:"presetKey"`
 	ResourceKind string   `json:"resourceKind"`
 	TargetKinds  []string `json:"targetKinds"`
 	TargetKey    string   `json:"targetKey"`
@@ -96,6 +100,7 @@ func (h *TagHandler) ListTags(ctx *gin.Context) {
 		}
 		page, err := h.tagUseCase.ListLibraryTags(ctx.Request.Context(), usecase.LibraryTagsQuery{
 			Actor: actorFromContext(ctx), LibraryID: *query.LibraryID, Keyword: query.Keyword, Dimension: query.Dimension,
+			Usage: query.Usage, PresetsOnly: query.PresetsOnly,
 			Enabled: query.Enabled, IDs: ids, NodeID: query.NodeID, Limit: query.Limit, Cursor: query.Cursor,
 		})
 		if err != nil {
@@ -105,7 +110,8 @@ func (h *TagHandler) ListTags(ctx *gin.Context) {
 		Success(ctx, page)
 		return
 	}
-	if query.Keyword != "" || query.Cursor != "" || query.Limit != 0 || query.IDs != "" || query.NodeID != 0 || query.Enabled != nil {
+	if query.Keyword != "" || query.Cursor != "" || query.Limit != 0 || query.IDs != "" ||
+		query.NodeID != 0 || query.Enabled != nil || query.Usage != "" || query.PresetsOnly {
 		BadRequest(ctx, "libraryId is required for resource tag search")
 		return
 	}
@@ -122,6 +128,32 @@ func (h *TagHandler) ListTags(ctx *gin.Context) {
 		return
 	}
 	Success(ctx, tags)
+}
+
+// FileLabelBadges 批量读取同库节点的文件标签颜色。
+func (h *TagHandler) FileLabelBadges(ctx *gin.Context) {
+	var query struct {
+		LibraryID uint64 `form:"libraryId" binding:"required"`
+		NodeIDs   string `form:"nodeIds" binding:"required"`
+	}
+	if !BindQuery(ctx, &query) {
+		return
+	}
+	ids, err := parseTagIDs(query.NodeIDs)
+	if err != nil || len(ids) == 0 {
+		BadRequest(ctx, "nodeIds must contain 1 to 100 positive integers")
+		return
+	}
+	if h.tagUseCase == nil {
+		InternalError(ctx, "tag service not configured")
+		return
+	}
+	result, err := h.tagUseCase.ListFileLabelBadges(ctx.Request.Context(), actorFromContext(ctx), query.LibraryID, ids)
+	if err != nil {
+		HandleUseCaseError(ctx, err)
+		return
+	}
+	Success(ctx, result)
 }
 
 // CreateTag 新建标签。
@@ -147,6 +179,7 @@ func (h *TagHandler) CreateTag(ctx *gin.Context) {
 	if req.LibraryID != nil {
 		tag, err := h.tagUseCase.CreateLibraryTag(ctx.Request.Context(), usecase.LibraryTagCreateCommand{
 			Actor: actorFromContext(ctx), LibraryID: *req.LibraryID, Name: req.Name, Dimension: req.Dimension,
+			Usage: req.Usage, PresetKey: req.PresetKey,
 			Color: req.Color, TextColor: req.TextColor, Description: req.Description, SortOrder: req.SortOrder, Enabled: req.Enabled, DryRun: dryRun,
 		})
 		if err != nil {
@@ -157,6 +190,10 @@ func (h *TagHandler) CreateTag(ctx *gin.Context) {
 		return
 	}
 
+	if req.Usage != "" || req.PresetKey != "" {
+		BadRequest(ctx, "libraryId is required for tag usage and presets")
+		return
+	}
 	tag, err := h.tagUseCase.Create(ctx.Request.Context(), usecase.CreateTagCommand{
 		Actor:        actorFromContext(ctx),
 		Name:         strings.TrimSpace(req.Name),

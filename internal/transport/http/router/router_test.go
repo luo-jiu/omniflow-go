@@ -122,6 +122,20 @@ func TestFileThumbnailRouteRequiresAuth(t *testing.T) {
 	}
 }
 
+func TestFileLabelWorkspaceRoutesRequireAuth(t *testing.T) {
+	engine := newTestEngine()
+	for _, path := range []string{
+		"/api/v1/libraries/3", "/api/v1/nodes/file-labels?libraryId=3&nodeIds=9,15",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, req)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("expected %s to return 401 without auth, got %d", path, response.Code)
+		}
+	}
+}
+
 func TestProtectedRouteRequiresAuthHeaders(t *testing.T) {
 	cfg := &config.Config{
 		App: config.App{

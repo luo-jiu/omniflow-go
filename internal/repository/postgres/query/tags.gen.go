@@ -44,6 +44,8 @@ func newTag(db *gorm.DB, opts ...gen.DOOption) tag {
 	_tag.ResourceKind = field.NewString(tableName, "resource_kind")
 	_tag.LibraryID = field.NewInt64(tableName, "library_id")
 	_tag.NormalizedName = field.NewString(tableName, "normalized_name")
+	_tag.Usage = field.NewString(tableName, "usage")
+	_tag.PresetKey = field.NewString(tableName, "preset_key")
 
 	_tag.fillFieldMap()
 
@@ -72,6 +74,8 @@ type tag struct {
 	ResourceKind   field.String
 	LibraryID      field.Int64
 	NormalizedName field.String
+	Usage          field.String
+	PresetKey      field.String
 
 	fieldMap map[string]field.Expr
 }
@@ -106,6 +110,8 @@ func (t *tag) updateTableName(table string) *tag {
 	t.ResourceKind = field.NewString(table, "resource_kind")
 	t.LibraryID = field.NewInt64(table, "library_id")
 	t.NormalizedName = field.NewString(table, "normalized_name")
+	t.Usage = field.NewString(table, "usage")
+	t.PresetKey = field.NewString(table, "preset_key")
 
 	t.fillFieldMap()
 
@@ -130,7 +136,7 @@ func (t *tag) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (t *tag) fillFieldMap() {
-	t.fieldMap = make(map[string]field.Expr, 18)
+	t.fieldMap = make(map[string]field.Expr, 20)
 	t.fieldMap["id"] = t.ID
 	t.fieldMap["name"] = t.Name
 	t.fieldMap["type"] = t.Type
@@ -149,6 +155,8 @@ func (t *tag) fillFieldMap() {
 	t.fieldMap["resource_kind"] = t.ResourceKind
 	t.fieldMap["library_id"] = t.LibraryID
 	t.fieldMap["normalized_name"] = t.NormalizedName
+	t.fieldMap["usage"] = t.Usage
+	t.fieldMap["preset_key"] = t.PresetKey
 }
 
 func (t tag) clone(db *gorm.DB) tag {

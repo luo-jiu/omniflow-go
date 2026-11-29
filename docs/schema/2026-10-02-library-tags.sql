@@ -34,9 +34,19 @@ DROP INDEX IF EXISTS uq_tags_scope_name_live;
 CREATE UNIQUE INDEX uq_tags_scope_name_live ON tags
   (COALESCE(owner_user_id, 0), scope, dimension, COALESCE(resource_kind, ''), type, COALESCE(target_key, ''), name)
   WHERE deleted_at IS NULL AND library_id IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_tags_library_dimension_name_live
-  ON tags (library_id, dimension, normalized_name)
-  WHERE deleted_at IS NULL AND library_id IS NOT NULL;
+-- 后续迁移按用途区分库标签。重跑旧标签迁库时保留新索引的命名空间。
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index
+    WHERE indrelid = 'tags'::regclass
+      AND indexrelid = to_regclass('uq_tags_library_usage_dimension_name_live')
+  ) THEN
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_tags_library_dimension_name_live
+      ON tags (library_id, dimension, normalized_name)
+      WHERE deleted_at IS NULL AND library_id IS NOT NULL;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_tags_library_id_live
   ON tags (library_id, id) WHERE deleted_at IS NULL;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
@@ -92,6 +102,7 @@ BEGIN
     collision_attempt := 0;
     WHILE EXISTS (SELECT 1 FROM tags t WHERE t.library_id = selected_library
       AND t.dimension = source_tag.dimension AND t.normalized_name = next_normalized
+      AND COALESCE(to_jsonb(t)->>'usage', 'content') = 'content'
       AND t.deleted_at IS NULL AND source_tag.deleted_at IS NULL)
     LOOP
       collision_attempt := collision_attempt + 1;

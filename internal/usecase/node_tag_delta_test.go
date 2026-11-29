@@ -31,9 +31,9 @@ func newTagDeltaTest(t *testing.T) (*NodeUseCase, sqlmock.Sqlmock) {
 	return NewNodeUseCase(repository.NewNodeRepository(gdb), repository.NewTransactor(gdb), nil, nil, nil), mock
 }
 
-type tagMetadataArgument struct{}
+type tagMetadataArgument string
 
-func (tagMetadataArgument) Match(value driver.Value) bool {
+func (a tagMetadataArgument) Match(value driver.Value) bool {
 	text, ok := value.(string)
 	if !ok {
 		return false
@@ -42,19 +42,23 @@ func (tagMetadataArgument) Match(value driver.Value) bool {
 	if json.Unmarshal([]byte(text), &meta) != nil {
 		return false
 	}
-	return string(meta["keep"]) == `{"large":9007199254740993}` && string(meta["tagIds"]) == `[1,99]` && meta["tag"] == nil
+	return string(meta["keep"]) == `{"large":9007199254740993}` && string(meta["tagIds"]) == string(a) && meta["tag"] == nil
 }
 
 func TestNodeTagDeltaTransaction(t *testing.T) {
-	for _, mode := range []string{"execute", "dry-run", "foreign-owner", "commit-unknown"} {
+	for _, mode := range []string{"execute", "dry-run", "foreign-owner", "commit-unknown", "file-label"} {
 		t.Run(mode, func(t *testing.T) {
 			u, mock := newTagDeltaTest(t)
 			mock.ExpectBegin()
 			mock.ExpectQuery(`SELECT .* FROM "nodes" .*FOR UPDATE`).WithArgs(int64(9), int64(3), 1).
 				WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "parent_id", "view_meta"}).AddRow(9, 3, 8, `{"tag":"legacy text","tagIds":[2],"keep":{"large":9007199254740993}}`))
-			tags := sqlmock.NewRows([]string{"id", "owner_user_id"})
+			usage := "content"
+			if mode == "file-label" {
+				usage = "file_label"
+			}
+			tags := sqlmock.NewRows([]string{"id", "owner_user_id", "usage"})
 			if mode != "foreign-owner" {
-				tags.AddRow(2, 7)
+				tags.AddRow(2, 7, usage)
 			}
 			mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR SHARE`).WillReturnRows(tags)
 			if mode == "foreign-owner" {
@@ -63,7 +67,14 @@ func TestNodeTagDeltaTransaction(t *testing.T) {
 				mock.ExpectExec(`DELETE FROM "node_tag_rel" .*"tag_id" =`).WithArgs(int64(9), int64(3), int64(2)).WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectQuery(`SELECT .* FROM "node_tag_rel"`).WithArgs(int64(9), int64(3)).
 					WillReturnRows(sqlmock.NewRows([]string{"node_id", "library_id", "tag_id"}).AddRow(9, 3, 1).AddRow(9, 3, 99))
-				mock.ExpectExec(`UPDATE "nodes" SET`).WithArgs(sqlmock.AnyArg(), tagMetadataArgument{}, int64(9), int64(3)).WillReturnResult(sqlmock.NewResult(0, 1))
+				if mode != "file-label" {
+					mock.ExpectQuery(`SELECT .* FROM "node_tag_rel" .*"tags"."usage"`).
+						WithArgs(int64(9), int64(3), "content", int64(3)).
+						WillReturnRows(sqlmock.NewRows([]string{"node_id", "library_id", "tag_id"}).AddRow(9, 3, 99))
+					mock.ExpectExec(`UPDATE "nodes" SET`).
+						WithArgs(sqlmock.AnyArg(), tagMetadataArgument(`[99]`), int64(9), int64(3)).
+						WillReturnResult(sqlmock.NewResult(0, 1))
+				}
 				if mode == "dry-run" {
 					mock.ExpectRollback()
 				} else if mode == "commit-unknown" {
@@ -116,7 +127,7 @@ func TestNodeTagDeltaReadAndMissingNode(t *testing.T) {
 			mock.ExpectQuery(`SELECT .* FROM "node_tag_rel"`).WillReturnRows(sqlmock.NewRows([]string{"tag_id"}).AddRow(99))
 			mock.ExpectCommit()
 		}
-		out, err := u.ReadNodeTags(context.Background(), actor.Actor{ID: "7", Kind: actor.KindUser}, 9, 3)
+		out, err := u.ReadNodeTags(context.Background(), actor.Actor{ID: "7", Kind: actor.KindUser}, 9, 3, "")
 		if missing {
 			if !errors.Is(err, ErrNotFound) {
 				t.Fatalf("%v", err)
@@ -159,7 +170,7 @@ func TestNodeTagDeltaAuthorization(t *testing.T) {
 	if !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatal(err)
 	}
-	_, err = u.ReadNodeTags(context.Background(), principal, 9, 3)
+	_, err = u.ReadNodeTags(context.Background(), principal, 9, 3, "")
 	if !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatal(err)
 	}
@@ -175,7 +186,12 @@ func TestNodeTagDeltaAdditionPreservesExistingRelationships(t *testing.T) {
 	mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR SHARE`).WillReturnRows(sqlmock.NewRows([]string{"id", "library_id", "owner_user_id", "enabled"}).AddRow(1, 3, 999, true))
 	mock.ExpectQuery(`INSERT INTO "node_tag_rel" .*ON CONFLICT .*DO NOTHING`).WithArgs(int64(9), int64(1), int64(3)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(20))
 	mock.ExpectQuery(`SELECT .* FROM "node_tag_rel"`).WillReturnRows(sqlmock.NewRows([]string{"tag_id"}).AddRow(1).AddRow(99))
-	mock.ExpectExec(`UPDATE "nodes" SET`).WithArgs(sqlmock.AnyArg(), tagMetadataArgument{}, int64(9), int64(3)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT .* FROM "node_tag_rel" .*"tags"."usage"`).
+		WithArgs(int64(9), int64(3), "content", int64(3)).
+		WillReturnRows(sqlmock.NewRows([]string{"tag_id"}).AddRow(1))
+	mock.ExpectExec(`UPDATE "nodes" SET`).
+		WithArgs(sqlmock.AnyArg(), tagMetadataArgument(`[1]`), int64(9), int64(3)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	out, err := u.UpdateNodeTags(context.Background(), NodeTagDeltaCommand{Actor: actor.Actor{ID: "7", Kind: actor.KindUser}, NodeID: 9, LibraryID: 3, AddTagIDs: []uint64{1}})
 	if err != nil || len(out.TagIDs) != 2 || out.TagIDs[1] != 99 {
