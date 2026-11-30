@@ -30,7 +30,7 @@ func (a *App) runLibraryGet(args []string) error {
 	if *jsonOut {
 		return a.printJSON(result)
 	}
-	a.printf("id=%d name=%s starred=%t\n", result.ID, result.Name, result.Starred)
+	a.printLibrary(result)
 	return nil
 }
 
@@ -73,8 +73,16 @@ func (a *App) runLibraryList(args []string) error {
 		return nil
 	}
 	for _, item := range result.Items {
-		a.printf("id=%d name=%s starred=%t\n", item.ID, item.Name, item.Starred)
+		a.printLibrary(item)
 	}
 	a.printf("has_more=%t\n", result.HasMore)
 	return nil
+}
+
+func (a *App) printLibrary(library Library) {
+	lock := ""
+	if library.AccessLocked {
+		lock = " access_locked=true"
+	}
+	a.printf("id=%d name=%s starred=%t%s\n", library.ID, library.Name, library.Starred, lock)
 }

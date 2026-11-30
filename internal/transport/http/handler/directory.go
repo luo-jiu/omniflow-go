@@ -37,7 +37,7 @@ type updateFileContentRequest struct {
 	StorageProvider    string  `json:"storageProvider"`
 }
 
-// GetFileLink 获取目录文件节点的预签名链接。
+// GetFileLink 获取目录文件节点的临时读取链接。
 func (h *DirectoryHandler) GetFileLink(ctx *gin.Context) {
 	var query fileLinkQuery
 	if !BindQuery(ctx, &query) {
@@ -73,7 +73,7 @@ func (h *DirectoryHandler) GetFileLink(ctx *gin.Context) {
 		return
 	}
 
-	url, err := h.directoryUseCase.GetPresignedURL(ctx.Request.Context(), usecase.GetFileLinkQuery{
+	token, err := h.directoryUseCase.GetFileContentToken(ctx.Request.Context(), usecase.GetFileLinkQuery{
 		Actor:     actorFromContext(ctx),
 		LibraryID: query.LibraryID,
 		NodeID:    query.NodeID,
@@ -83,10 +83,11 @@ func (h *DirectoryHandler) GetFileLink(ctx *gin.Context) {
 		HandleUseCaseError(ctx, err)
 		return
 	}
-	Success(ctx, url)
+	ctx.Header("Cache-Control", "private, no-store")
+	Success(ctx, directoryContentURL(ctx.Request, token))
 }
 
-// BatchGetFileLinks 批量获取目录文件节点的预签名链接。
+// BatchGetFileLinks 批量获取目录文件节点的临时读取链接。
 func (h *DirectoryHandler) BatchGetFileLinks(ctx *gin.Context) {
 	var req batchFileLinkRequest
 	if !BindJSON(ctx, &req) {
@@ -109,7 +110,7 @@ func (h *DirectoryHandler) BatchGetFileLinks(ctx *gin.Context) {
 		return
 	}
 
-	items, err := h.directoryUseCase.BatchGetPresignedURLs(ctx.Request.Context(), usecase.BatchGetFileLinksQuery{
+	items, err := h.directoryUseCase.BatchGetFileContentTokens(ctx.Request.Context(), usecase.BatchGetFileLinksQuery{
 		Actor:     actorFromContext(ctx),
 		LibraryID: req.LibraryID,
 		NodeIDs:   req.NodeIDs,
@@ -119,6 +120,10 @@ func (h *DirectoryHandler) BatchGetFileLinks(ctx *gin.Context) {
 		HandleUseCaseError(ctx, err)
 		return
 	}
+	for index := range items {
+		items[index].URL = directoryContentURL(ctx.Request, items[index].URL)
+	}
+	ctx.Header("Cache-Control", "private, no-store")
 	Success(ctx, items)
 }
 

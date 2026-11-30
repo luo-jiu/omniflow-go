@@ -50,6 +50,17 @@ type LibraryUseCase struct {
 	tx         repository.Transactor
 	authorizer authz.Authorizer
 	auditLog   audit.Sink
+	unlocks    *authz.LibraryUnlocks
+}
+
+// NewLibraryUseCaseWithAccessLocks adds the temporary grants used by the production authorizer.
+func NewLibraryUseCaseWithAccessLocks(
+	libraries *repository.LibraryRepository, tx repository.Transactor, authorizer authz.Authorizer,
+	auditLog audit.Sink, unlocks *authz.LibraryUnlocks,
+) *LibraryUseCase {
+	u := NewLibraryUseCase(libraries, tx, authorizer, auditLog)
+	u.unlocks = unlocks
+	return u
 }
 
 func NewLibraryUseCase(
@@ -91,7 +102,7 @@ func (u *LibraryUseCase) Scroll(ctx context.Context, query ListLibrariesQuery) (
 
 	result := make([]domainlibrary.Library, 0, len(records))
 	for _, item := range records {
-		if err := u.AuthorizeRead(ctx, query.Actor, item.ID); err != nil {
+		if err := u.authorizeSummary(ctx, query.Actor, item.ID); err != nil {
 			return ScrollLibrariesResult{}, err
 		}
 		result = append(result, item)
@@ -120,7 +131,7 @@ func (u *LibraryUseCase) Get(ctx context.Context, principal actor.Actor, id uint
 	if u.authorizer == nil {
 		return domainlibrary.Library{}, authz.ErrPermissionDenied
 	}
-	if err := u.AuthorizeRead(ctx, principal, id); err != nil {
+	if err := u.authorizeSummary(ctx, principal, id); err != nil {
 		return domainlibrary.Library{}, err
 	}
 	library, err := u.libraries.FindByID(ctx, id)
@@ -319,6 +330,15 @@ func (u *LibraryUseCase) AuthorizeRead(ctx context.Context, principal actor.Acto
 		Kind: "library",
 		ID:   fmt.Sprintf("%d", libraryID),
 	}, authz.ActionRead)
+}
+
+func (u *LibraryUseCase) authorizeSummary(ctx context.Context, principal actor.Actor, libraryID uint64) error {
+	if summaries, ok := u.authorizer.(interface {
+		AuthorizeLibrarySummary(context.Context, actor.Actor, uint64) error
+	}); ok {
+		return summaries.AuthorizeLibrarySummary(ctx, principal, libraryID)
+	}
+	return u.AuthorizeRead(ctx, principal, libraryID)
 }
 
 func (u *LibraryUseCase) RecordCreateIntent(ctx context.Context, cmd CreateLibraryCommand) error {

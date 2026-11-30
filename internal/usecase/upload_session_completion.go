@@ -260,6 +260,9 @@ func (u *UploadSessionUseCase) claimCompletion(
 		if session.ActorID != act.ID {
 			return fmt.Errorf("%w: upload session not found", ErrNotFound)
 		}
+		if err := u.authorize(txCtx, act, session.LibraryID, authz.ActionUpload); err != nil {
+			return err
+		}
 		if !session.ExpiresAt.IsZero() && time.Now().UTC().After(session.ExpiresAt) {
 			return fmt.Errorf("%w: upload session lease expired", ErrExpired)
 		}

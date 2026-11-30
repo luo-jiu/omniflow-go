@@ -78,10 +78,11 @@ type User struct {
 }
 
 type Library struct {
-	ID      uint64 `json:"id"`
-	UserID  uint64 `json:"userId"`
-	Name    string `json:"name"`
-	Starred bool   `json:"starred"`
+	ID           uint64 `json:"id"`
+	UserID       uint64 `json:"userId"`
+	Name         string `json:"name"`
+	Starred      bool   `json:"starred"`
+	AccessLocked bool   `json:"accessLocked"`
 }
 
 type ScrollLibrariesResult struct {
@@ -216,7 +217,8 @@ type CreateNodeRequest struct {
 }
 
 type RenameNodeRequest struct {
-	Name string `json:"name"`
+	Name string  `json:"name"`
+	Ext  *string `json:"ext,omitempty"`
 }
 
 type UpdateNodeRequest struct {

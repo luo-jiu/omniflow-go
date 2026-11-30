@@ -33,6 +33,8 @@ func newLibrary(db *gorm.DB, opts ...gen.DOOption) library {
 	_library.DeletedAt = field.NewField(tableName, "deleted_at")
 	_library.CreatedAt = field.NewTime(tableName, "created_at")
 	_library.UpdatedAt = field.NewTime(tableName, "updated_at")
+	_library.AccessLockPublicKey = field.NewField(tableName, "access_lock_public_key")
+	_library.AccessLockVersion = field.NewInt64(tableName, "access_lock_version")
 
 	_library.fillFieldMap()
 
@@ -42,14 +44,16 @@ func newLibrary(db *gorm.DB, opts ...gen.DOOption) library {
 type library struct {
 	libraryDo libraryDo
 
-	ALL       field.Asterisk
-	ID        field.Int64
-	UserID    field.Int64
-	Name      field.String
-	Starred   field.Bool
-	DeletedAt field.Field
-	CreatedAt field.Time
-	UpdatedAt field.Time
+	ALL                 field.Asterisk
+	ID                  field.Int64
+	UserID              field.Int64
+	Name                field.String
+	Starred             field.Bool
+	DeletedAt           field.Field
+	CreatedAt           field.Time
+	UpdatedAt           field.Time
+	AccessLockPublicKey field.Field
+	AccessLockVersion   field.Int64
 
 	fieldMap map[string]field.Expr
 }
@@ -73,6 +77,8 @@ func (l *library) updateTableName(table string) *library {
 	l.DeletedAt = field.NewField(table, "deleted_at")
 	l.CreatedAt = field.NewTime(table, "created_at")
 	l.UpdatedAt = field.NewTime(table, "updated_at")
+	l.AccessLockPublicKey = field.NewField(table, "access_lock_public_key")
+	l.AccessLockVersion = field.NewInt64(table, "access_lock_version")
 
 	l.fillFieldMap()
 
@@ -97,7 +103,7 @@ func (l *library) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (l *library) fillFieldMap() {
-	l.fieldMap = make(map[string]field.Expr, 7)
+	l.fieldMap = make(map[string]field.Expr, 9)
 	l.fieldMap["id"] = l.ID
 	l.fieldMap["user_id"] = l.UserID
 	l.fieldMap["name"] = l.Name
@@ -105,6 +111,8 @@ func (l *library) fillFieldMap() {
 	l.fieldMap["deleted_at"] = l.DeletedAt
 	l.fieldMap["created_at"] = l.CreatedAt
 	l.fieldMap["updated_at"] = l.UpdatedAt
+	l.fieldMap["access_lock_public_key"] = l.AccessLockPublicKey
+	l.fieldMap["access_lock_version"] = l.AccessLockVersion
 }
 
 func (l library) clone(db *gorm.DB) library {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"omniflow-go/internal/actor"
+	"omniflow-go/internal/authz"
 
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
@@ -65,6 +66,10 @@ func Auth(options AuthOptions) gin.HandlerFunc {
 			}
 			ctx.Set(ActorKey, principal)
 			ctx.Set("access_token", token)
+			if proof := ctx.GetHeader(authz.LibraryUnlockHeader); proof != "" {
+				ctx.Header("Cache-Control", "private, no-store")
+				ctx.Request = ctx.Request.WithContext(authz.WithLibraryUnlockProof(ctx.Request.Context(), proof))
+			}
 			ctx.Next()
 			return
 		}

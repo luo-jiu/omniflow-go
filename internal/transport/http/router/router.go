@@ -31,6 +31,7 @@ func New(
 	gin.SetMode(cfg.Server.Mode)
 
 	engine := gin.New()
+	engine.Use(middleware.ExtractDirectoryContentToken())
 	engine.Use(gin.Recovery())
 	engine.Use(middleware.RequestID())
 	engine.Use(middleware.Auth(buildAuthOptions(authHandler)))

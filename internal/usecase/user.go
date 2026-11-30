@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -85,15 +86,17 @@ type UploadCurrentUserAvatarCommand struct {
 }
 
 type UserUseCase struct {
-	users    *repository.UserRepository
-	storage  storage.ObjectStorage
-	tx       repository.Transactor
-	auditLog audit.Sink
+	users       *repository.UserRepository
+	storage     storage.ObjectStorage
+	libraryKeys libraryObjectKeyLookup
+	tx          repository.Transactor
+	auditLog    audit.Sink
 }
 
 func NewUserUseCase(
 	users *repository.UserRepository,
 	storage storage.ObjectStorage,
+	nodes *repository.NodeRepository,
 	tx repository.Transactor,
 	auditLog ...audit.Sink,
 ) *UserUseCase {
@@ -102,12 +105,16 @@ func NewUserUseCase(
 		sink = auditLog[0]
 	}
 
-	return &UserUseCase{
+	useCase := &UserUseCase{
 		users:    users,
 		storage:  storage,
 		tx:       tx,
 		auditLog: sink,
 	}
+	if nodes != nil {
+		useCase.libraryKeys = nodes
+	}
+	return useCase
 }
 
 func (u *UserUseCase) GetByUsername(ctx context.Context, username string) (domainuser.User, error) {
@@ -487,8 +494,8 @@ func (u *UserUseCase) UploadCurrentAvatar(ctx context.Context, cmd UploadCurrent
 		return domainuser.User{}, ErrNotFound
 	}
 
-	if oldAvatarKey != "" && oldAvatarKey != newAvatarKey {
-		_ = u.storage.Delete(ctx, oldAvatarKey)
+	if oldAvatarKey != newAvatarKey {
+		u.removePreviousAvatar(ctx, userID, oldAvatarKey)
 	}
 
 	refreshed, err := u.getUserByID(ctx, userID)
@@ -547,23 +554,41 @@ func (u *UserUseCase) getUserByID(ctx context.Context, userID uint64) (domainuse
 }
 
 func (u *UserUseCase) enrichUser(ctx context.Context, in domainuser.User) domainuser.User {
-	in.Avatar = u.resolveAvatarURL(ctx, in.Ext)
+	in.Avatar = u.resolveAvatarURL(ctx, in.ID, in.Ext)
 	if strings.TrimSpace(in.Nickname) == "" {
 		in.Nickname = in.Username
 	}
 	return in
 }
 
-func (u *UserUseCase) resolveAvatarURL(ctx context.Context, extRaw string) string {
+func (u *UserUseCase) resolveAvatarURL(ctx context.Context, userID uint64, extRaw string) string {
 	extJSON := parseUserExtJSON(extRaw)
 	avatarKey := strings.TrimSpace(stringValue(extJSON[userAvatarExtKey]))
-	if avatarKey != "" && u.storage != nil {
+	if u.canAccessAvatarObject(ctx, userID, avatarKey) {
 		url, err := u.storage.GetPresignedURL(ctx, avatarKey, userAvatarURLExpiry)
 		if err == nil {
 			return url
 		}
 	}
 	return strings.TrimSpace(stringValue(extJSON[userAvatarLegacyExtKey]))
+}
+
+func (u *UserUseCase) canAccessAvatarObject(ctx context.Context, userID uint64, key string) bool {
+	if userID == 0 || u.storage == nil || u.libraryKeys == nil {
+		return false
+	}
+	prefix := fmt.Sprintf("user/%d/avatar/", userID)
+	if !strings.HasPrefix(key, prefix) || path.Clean(key) != key || strings.ContainsAny(key, "\\\x00\r\n") {
+		return false
+	}
+	registered, err := u.libraryKeys.HasLibraryObjectKey(ctx, u.storage.Bucket(), key)
+	return err == nil && !registered
+}
+
+func (u *UserUseCase) removePreviousAvatar(ctx context.Context, userID uint64, key string) {
+	if u.canAccessAvatarObject(ctx, userID, key) {
+		_ = u.storage.Delete(ctx, key)
+	}
 }
 
 func resolveAvatarUploadExtByMIME(contentType string) string {

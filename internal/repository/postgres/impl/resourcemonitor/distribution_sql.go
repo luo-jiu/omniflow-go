@@ -14,7 +14,7 @@ const storageDistributionSQL = `
 		 AND l.deleted_at IS NULL
 		WHERE so.deleted_at IS NULL
 		  AND l.user_id = ?
-		  AND (? = 0 OR so.library_id = ?)
+		  AND (so.library_id = ? OR (? = 0 AND l.access_lock_public_key IS NULL))
 	),
 	object_refs AS (
 		SELECT

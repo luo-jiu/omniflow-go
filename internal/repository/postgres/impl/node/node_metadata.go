@@ -130,5 +130,10 @@ func (r *NodeRepository) QueryMetadata(ctx context.Context, input domainnode.Met
 			result = append(result, metadataEntry(node, pathByID[id]))
 		}
 	}
+	if input.IncludeCovers {
+		if err := r.attachMetadataCovers(ctx, input.LibraryID, result); err != nil {
+			return nil, err
+		}
+	}
 	return result, nil
 }

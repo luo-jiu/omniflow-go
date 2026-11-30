@@ -3,6 +3,7 @@ package usecase
 import (
 	"encoding/json"
 	"math"
+	domainnode "omniflow-go/internal/domain/node"
 	"strconv"
 	"strings"
 	"time"
@@ -106,27 +107,28 @@ func parsePositiveFloat64(value any) float64 {
 	return parsed
 }
 
-// 读出历史播放器状态中实际播放源的时长，仅用于归档展示。
-func resolveVideoPlaybackDurationFromMeta(viewMetaRaw string) float64 {
-	meta := parseJSONMap(viewMetaRaw)
-	viewerStateCandidate, hasViewerState := meta[viewMetaViewerStateKey]
-	if !hasViewerState {
+func resolveVideoPlaybackState(meta map[string]any) map[string]any {
+	viewerStateCandidate := meta[viewMetaViewerStateKey]
+	if viewerStateCandidate == nil {
 		viewerStateCandidate = meta[viewMetaViewerStateLegacyKey]
 	}
 	viewerState, ok := viewerStateCandidate.(map[string]any)
 	if !ok {
-		return 0
+		return nil
 	}
-	videoStateCandidate, hasVideoState := viewerState[viewMetaVideoPlayerKey]
-	if !hasVideoState {
+	videoStateCandidate := viewerState[viewMetaVideoPlayerKey]
+	if videoStateCandidate == nil {
 		videoStateCandidate = viewerState[viewMetaVideoPlayerLegacyKey]
 	}
 	videoState, _ := videoStateCandidate.(map[string]any)
-	return parsePositiveFloat64(videoState["duration"])
+	return videoState
 }
 
 func resolveNodeMediaDurationFromMeta(viewMetaRaw string) float64 {
-	meta := parseJSONMap(viewMetaRaw)
+	return resolveNodeMediaDuration(parseJSONMap(viewMetaRaw))
+}
+
+func resolveNodeMediaDuration(meta map[string]any) float64 {
 	nodeMetaCandidate, ok := meta[nodeMetadataKey]
 	if !ok {
 		return 0
@@ -189,34 +191,7 @@ func applyNodeMediaDurationToMeta(viewMetaRaw string, durationSeconds float64) (
 }
 
 func resolveArchiveCoverNodeIDFromMeta(viewMetaRaw string, builtInType string) uint64 {
-	meta := parseJSONMap(viewMetaRaw)
-	if builtInType == "ASMR" || builtInType == "VIDEO" || builtInType == "AUDIO" {
-		return parsePositiveUint64(meta[viewMetaCoverNodeIDKey])
-	}
-
-	viewerStateCandidate, hasViewerState := meta[viewMetaViewerStateKey]
-	if !hasViewerState {
-		viewerStateCandidate = meta[viewMetaViewerStateLegacyKey]
-	}
-	viewerState, ok := viewerStateCandidate.(map[string]any)
-	if !ok {
-		return 0
-	}
-
-	comicCardCandidate, hasComicCard := viewerState[viewMetaComicArchiveCardKey]
-	if !hasComicCard {
-		comicCardCandidate = viewerState[viewMetaComicArchiveCardOld]
-	}
-	comicCard, ok := comicCardCandidate.(map[string]any)
-	if !ok {
-		return 0
-	}
-
-	coverNodeID := parsePositiveUint64(comicCard[viewMetaCoverNodeIDKey])
-	if coverNodeID > 0 {
-		return coverNodeID
-	}
-	return parsePositiveUint64(comicCard[viewMetaCoverNodeIDLegacyKey])
+	return domainnode.ArchiveCoverNodeID(viewMetaRaw, builtInType)
 }
 
 func applyArchiveCoverNodeIDToMeta(viewMetaRaw string, builtInType string, coverNodeID uint64) (string, bool) {

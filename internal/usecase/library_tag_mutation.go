@@ -228,8 +228,13 @@ func (u *TagUseCase) UpdateLibraryTag(ctx context.Context, cmd LibraryTagUpdateC
 		return result, err
 	}
 	err = u.withinMutationTx(ctx, cmd.DryRun, func(txCtx context.Context) error {
-		if _, err := u.tags.FindLibraryTag(txCtx, cmd.LibraryID, cmd.TagID, true); err != nil {
+		tag, err := u.tags.FindLibraryTag(txCtx, cmd.LibraryID, cmd.TagID, true)
+		if err != nil {
 			return err
+		}
+		if tag.PresetKey != nil &&
+			((patch.Name != nil && *patch.Name != tag.Name) || (patch.Color != nil && *patch.Color != tag.Color)) {
+			return fmt.Errorf("%w: file label preset names and colors cannot be changed", ErrConflict)
 		}
 		var writeErr error
 		result, writeErr = u.tags.UpdateLibraryTag(txCtx, cmd.LibraryID, cmd.TagID, patch)

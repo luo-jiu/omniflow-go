@@ -1,5 +1,9 @@
 # Go API 契约状态摘要
 
+`metadata/query` 支持可选的 `includeCovers`，按页返回内置目录的图片节点 ID 供标签网格按需读取封面。见 [节点元数据查询契约](../architecture/node-metadata-query.md)。
+
+资料库摘要带 `accessLocked`。服务端通过按库签发的短时设备授权保护内容，并保留所有者查询锁定摘要的能力。见 [资料库访问锁](../architecture/library-access-lock.md)。
+
 节点 `PUT /api/v1/nodes/:nodeId` 已增加可选 `libraryId / expectedUpdatedAt / requireDirectory` 条件，并在行锁事务内校验最终资源配置；`metadata/query` 返回 `builtInType/archiveMode`。旧字段必填规则与成功响应保持兼容，CLI 对应 `fs configure` 可选条件。见 [节点元数据契约](../architecture/node-metadata-contract.md)。
 
 新增 GET/PATCH `/api/v1/nodes/:nodeId/tags`：正式标签关系读取与原子增删，支持 dryRun，见 [节点标签增量契约](../architecture/node-tag-delta.md)。
@@ -89,7 +93,11 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - 支持 `dryRun=true` 返回样本预览但不持久化。
   - 样本 summary 字段用于后续趋势查询，完整快照保存到 `resource_monitor_samples.snapshot_json`。
   - 当前不启动后台定时采样，不自动告警。
-- `POST /api/v1/directory/links/batch`
+- `GET /api/v1/directory/link`、`POST /api/v1/directory/links/batch`
+  - 继续返回临时 URL 字符串或 `{nodeId,url}` 列表。文件节点链接由 API 签发并指向同源正文端点。
+  - `GET|HEAD /api/v1/directory/content?token=…` 支持 Range、ETag 与条件读取。正文请求复核资料库的访问权限和锁定版本。已开始的正文流定期复核权限，重锁后终止。凭证按过期时间和服务进程生命周期生效，正文和链接响应禁止缓存。
+  - 旧 `/files/link` 和 `/files/upload` 保留公用对象能力，阻止资料库命名空间及已登记的资料库对象键。
+  - 用户头像仅为该用户头像命名空间中且未登记到资料库的对象签名及清理。历史外部头像 URL 继续作为普通数据返回。
 - `GET /api/v1/nodes/:nodeId/library/:libraryId/thumbnail`
   - 以资料库读权限访问缩略图。默认 `variant=grid` 返回 320 × 320 px 方图，`variant=cover` 保留图片比例、最长边限制为 640 px，且成功响应带 `X-Thumbnail-Variant: cover`。响应为 JPEG 或 PNG 二进制，错误沿用 JSON 响应壳。
   - 按节点、当前对象版本及缩略图规格合并生成，跨客户端复用同一后端进程的有界缓存。支持格式、状态与预算见[图集和归档缩略图契约](../architecture/gallery-thumbnail-contract.md)。
@@ -108,6 +116,7 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - 当前支持 `COMIC` / `ASMR` / `VIDEO` / `AUDIO` 归档卡片查询
   - `COMIC` 当前返回归档目录下的直属漫画单元：直属 `built_in_type=COMIC` 且 `archive_mode=false` 的目录返回为普通漫画卡片，直属 `built_in_type=COMIC` 且 `archive_mode=true` 的子归档返回为 `cardKind=collection` 合集卡片；该规则只看亲子关系，不递归展开孙级，并且 `offset / limit` 在数据库层分页
   - `VIDEO` 返回第一代视频单元。直属 `built_in_type=VIDEO` 且 `archive_mode=false` 的目录用内部第一条视频作为 `mediaNodeId`，第一张图片作为 `coverNodeId`。字幕数量由 `subtitleCount` 返回，兼容历史直属视频文件，有效视频单元在数据库层分页。 `durationSeconds` 优先使用媒体固有时长，缺失时可先展示同一视频的已保存播放器时长，异步 `ffprobe` 继续补齐固有时长。
+  - `VIDEO` 普通卡片可返回 `resumePositionSeconds`，从同一媒体节点已保存的进度投影，使用与播放器一致的续播阈值。`playbackProgressUpdatedAt` 提供该记录的有效时间戳，便于比较快照新旧。详见[节点元数据契约](../architecture/node-metadata-contract.md)。
   - `VIDEO` 也会返回直属 `built_in_type=VIDEO` 且 `archive_mode=true` 的子归档目录，`cardKind=collection`，用于前端展示“合集”卡片；该规则只看亲子关系，不递归展开孙级；合集封面同样支持 `coverNodeId` 和第一代图片文件探测
   - `AUDIO` 当前返回归档目录下的歌曲单元：优先支持直属 `built_in_type=AUDIO` 且 `archive_mode=false` 的目录，目录内第一个音频文件作为 `mediaNodeId`，第一个图片文件作为 `coverNodeId`，字幕 / 歌词文件通过 `subtitleCount` 计数，媒体时长通过 `durationSeconds` 返回；历史直属音频媒体文件仍兼容返回且不要求设置内置类型；直属 `AUDIO + archive_mode=true` 子归档不会作为上级合集卡片返回；有效歌曲单元的 `offset / limit` 在数据库层分页。缺失时长由异步 `ffprobe` warmup 补写。
 - `PATCH /api/v1/nodes/:nodeId/archive/built-in-type/batch-set`

@@ -87,7 +87,8 @@ func extractUploadBaseName(fileName string) string {
 	return base
 }
 
-func (u *DirectoryUseCase) GetPresignedURL(ctx context.Context, query GetFileLinkQuery) (string, error) {
+// GetFileContentToken 颁发单个文件节点的临时读取凭证。
+func (u *DirectoryUseCase) GetFileContentToken(ctx context.Context, query GetFileLinkQuery) (string, error) {
 	if query.LibraryID == 0 || query.NodeID == 0 {
 		slog.WarnContext(ctx, "directory.link.invalid_argument",
 			"library_id", query.LibraryID,
@@ -98,7 +99,8 @@ func (u *DirectoryUseCase) GetPresignedURL(ctx context.Context, query GetFileLin
 	if u.registry == nil {
 		return "", fmt.Errorf("%w: object storage not configured", ErrInvalidArgument)
 	}
-	if err := u.authorize(ctx, query.Actor, query.LibraryID, authz.ActionRead); err != nil {
+	version, err := u.authorizeFileContent(ctx, query.Actor, query.LibraryID)
+	if err != nil {
 		return "", err
 	}
 
@@ -117,17 +119,15 @@ func (u *DirectoryUseCase) GetPresignedURL(ctx context.Context, query GetFileLin
 	if providerErr != nil {
 		return "", fmt.Errorf("resolve storage provider for node %d: %w", query.NodeID, providerErr)
 	}
-	store, storeErr := u.registry.Get(providerAlias)
-	if storeErr != nil {
+	if _, storeErr := u.registry.Get(providerAlias); storeErr != nil {
 		return "", fmt.Errorf("storage provider %q not available: %w", providerAlias, storeErr)
 	}
 
-	expiry := query.Expiry
-	if expiry <= 0 {
-		expiry = 60 * time.Minute
-	}
-
-	url, err := store.GetPresignedURL(ctx, node.StorageKey, expiry)
+	token, err := sealDirectoryContent(directoryContentClaim{
+		Actor: query.Actor, Proof: authz.LibraryUnlockProof(ctx), LibraryID: query.LibraryID,
+		NodeID: query.NodeID, Version: version, ExpiresAt: directoryContentExpiry(query.Expiry),
+		ObjectIdentity: directoryObjectIdentity(providerAlias, node.StorageKey),
+	})
 	if err != nil {
 		return "", err
 	}
@@ -140,10 +140,11 @@ func (u *DirectoryUseCase) GetPresignedURL(ctx context.Context, query GetFileLin
 		"library_id", query.LibraryID,
 		"node_id", query.NodeID,
 	)
-	return url, nil
+	return token, nil
 }
 
-func (u *DirectoryUseCase) BatchGetPresignedURLs(
+// BatchGetFileContentTokens 批量颁发文件节点临时读取凭证，保留现有结果格式。
+func (u *DirectoryUseCase) BatchGetFileContentTokens(
 	ctx context.Context,
 	query BatchGetFileLinksQuery,
 ) ([]BatchFileLinkItem, error) {
@@ -158,17 +159,16 @@ func (u *DirectoryUseCase) BatchGetPresignedURLs(
 		return []BatchFileLinkItem{}, fmt.Errorf("%w: object storage not configured", ErrInvalidArgument)
 	}
 
-	expiry := query.Expiry
-	if expiry <= 0 {
-		expiry = 60 * time.Minute
-	}
-
 	nodeIDs := normalizePositiveNodeIDs(query.NodeIDs)
 	if len(nodeIDs) == 0 {
 		return []BatchFileLinkItem{}, nil
 	}
 
-	storageInfos, err := u.nodes.ListFileStorageInfo(ctx, query.Actor, query.LibraryID, nodeIDs)
+	version, err := u.authorizeFileContent(ctx, query.Actor, query.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	storageInfos, err := u.nodes.listFileStorageInfo(ctx, query.LibraryID, nodeIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -177,12 +177,13 @@ func (u *DirectoryUseCase) BatchGetPresignedURLs(
 	}
 
 	result := make([]BatchFileLinkItem, 0, len(storageInfos))
+	expiresAt := directoryContentExpiry(query.Expiry)
+	proof := authz.LibraryUnlockProof(ctx)
 	for _, info := range storageInfos {
 		if strings.TrimSpace(info.StorageKey) == "" {
 			continue
 		}
-		store, storeErr := u.registry.Get(info.ProviderAlias)
-		if storeErr != nil {
+		if _, storeErr := u.registry.Get(info.ProviderAlias); storeErr != nil {
 			slog.WarnContext(ctx, "directory.links.batch.provider_unavailable",
 				"node_id", info.NodeID,
 				"provider", info.ProviderAlias,
@@ -190,7 +191,11 @@ func (u *DirectoryUseCase) BatchGetPresignedURLs(
 			)
 			continue
 		}
-		url, urlErr := store.GetPresignedURL(ctx, info.StorageKey, expiry)
+		url, urlErr := sealDirectoryContent(directoryContentClaim{
+			Actor: query.Actor, Proof: proof, LibraryID: query.LibraryID,
+			NodeID: info.NodeID, Version: version, ExpiresAt: expiresAt,
+			ObjectIdentity: directoryObjectIdentity(info.ProviderAlias, info.StorageKey),
+		})
 		if urlErr != nil {
 			slog.WarnContext(ctx, "directory.links.batch.presigned_url_failed",
 				"node_id", info.NodeID,

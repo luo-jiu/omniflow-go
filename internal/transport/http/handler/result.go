@@ -110,6 +110,12 @@ func HandleUseCaseError(ctx *gin.Context, err error) {
 	_ = ctx.Error(err)
 
 	switch {
+	case errors.Is(err, authz.ErrLibraryLocked):
+		respond(ctx, http.StatusLocked, "LIBRARY_LOCKED", err.Error(), nil)
+	case errors.Is(err, authz.ErrLibraryChallenge):
+		respond(ctx, http.StatusConflict, "LIBRARY_CHALLENGE_INVALID", err.Error(), nil)
+	case errors.Is(err, authz.ErrLibraryUnlockBusy):
+		respond(ctx, http.StatusServiceUnavailable, ServiceErrorCode, err.Error(), nil)
 	case errors.Is(err, usecase.ErrInvalidArgument):
 		BadRequest(ctx, err.Error())
 	case errors.Is(err, usecase.ErrInvalidCredentials):

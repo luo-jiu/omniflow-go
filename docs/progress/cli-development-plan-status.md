@@ -1,5 +1,7 @@
 # CLI 开发计划与进度台账
 
+`fs browse --include-covers --json` 可查看内置目录的有序 `coverNodeIds`。见 [节点元数据查询契约](../architecture/node-metadata-query.md)。
+
 2026-10-02：新增 `of tag ls/create/update/rm`，要求显式资料库；词表搜索为服务端游标分页，更新只发送用户提供的字段，写命令透传 dry-run，节点增删继续复用 `of fs tags-update`。参数与请求契约覆盖分页、局部更新、禁用值、错误参数及无自动重试。
 
 新增 `fs rename-batch` / `fs rename-status`，支持 1～50 个同库普通文件的条件原子改名、dry-run 和持久回执查询，见 [条件批量改名](../architecture/node-conditional-rename.md)。
@@ -31,7 +33,7 @@
 | M1 | CLI 基础框架 | 已完成 | 薄入口、命令树、模块拆分已落地 |
 | M2 | 最小可用命令 | 已完成 | health/auth/lib/fs/browser/config 可用 |
 | M3 | CLI 契约加固 | 已完成 | 退出码、参数严格、help、配置恢复已收口 |
-| M4 | 文件系统写操作 | 已完成 | mkdir/rename/configure/mv/rm/recycle 已支持，mkdir 已补 `--conflict-policy` |
+| M4 | 文件系统写操作（含单文件 `rename --ext`） | 已完成 | mkdir/rename/configure/mv/rm/recycle 已支持，mkdir 已补 `--conflict-policy` |
 | M5 | 路径体验层 | 进行中 | 已有 `fs path resolve`，部分写命令支持 path 输入 |
 | M6 | 发布与安装 | 待开始 | version、goreleaser、多平台分发未开始 |
 | M7 | RAG 命令域 | 待开始 | `kb ingest/search/reindex` 未开始 |
@@ -41,7 +43,7 @@
 | 命令域 | 覆盖情况 |
 |---|---|
 | `health` | 健康检查 |
-| `auth` | login/status/whoami/logout |
+| `auth` | login/status/whoami/logout，login 支持通过 `--password-stdin` 从标准输入读取密码 |
 | `lib` | 资料库列表 |
 | `fs` | mkdir/write/rename/configure/mv/rm/ls/search/browse/archive/recycle/path resolve（write 保存既有文本节点，支持版本条件和 dry-run；browse 提供只读元数据分页） |
 | `browser-map` | ls/resolve/create/update/rm |

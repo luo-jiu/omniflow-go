@@ -132,10 +132,11 @@ func (r *MigrationRepository) GetTask(ctx context.Context, id string) (domain.Ta
 
 // ListTasksFilter 控制 ListTasks 的过滤条件。
 type ListTasksFilter struct {
-	ActorID   string
-	LibraryID int64
-	Statuses  []string
-	Limit     int
+	ActorID           string
+	LibraryID         int64
+	OpenLibrariesOnly bool
+	Statuses          []string
+	Limit             int
 }
 
 // ListTasks 拉取 actor + library 维度的任务列表，按创建时间降序。
@@ -149,6 +150,12 @@ func (r *MigrationRepository) ListTasks(
 	}
 	if filter.LibraryID > 0 {
 		tx = tx.Where("library_id = ?", filter.LibraryID)
+	}
+	if filter.OpenLibrariesOnly {
+		libraries := r.query(ctx).Library
+		openLibraries := libraries.WithContext(ctx).Select(libraries.ID).
+			Where(libraries.AccessLockPublicKey.IsNull()).UnderlyingDB()
+		tx = tx.Where("library_id IN (?)", openLibraries)
 	}
 	if len(filter.Statuses) > 0 {
 		tx = tx.Where("status IN ?", filter.Statuses)

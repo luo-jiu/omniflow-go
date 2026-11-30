@@ -177,7 +177,7 @@ default_provider: local-minio
 
 `endpoint` 面向容器内后端：用于 bucket 检查、上传完成、分片列表、迁移复制等服务端直连 MinIO 的操作。
 
-`public_endpoint` 面向客户端：用于 `GET /directory/link`、批量文件链接、直传上传分片签名等返回给前端或 CLI 的预签名 URL。本地 Docker Desktop 下不要把 `host.docker.internal` 签进返回给前端的 URL；宿主机访问该 host 时可能出现空响应，导致图片、图集缩略图和 HEIC 预览下载失败。
+`public_endpoint` 用于返回给客户端的直传上传签名和公用对象 URL。文件节点的单个或批量读取链接通过同源 API 提供正文，使用服务端的内部 MinIO endpoint。反向代理需保留外部请求的 `Host`，在终止 TLS 时传递 `X-Forwarded-Proto: https`，并在代理访问日志中隐藏 `/api/v1/directory/content` 的查询字符串。服务进程重启会使既有正文链接失效。
 
 配置文件是在服务启动时读取的。修改挂载的配置文件后，需要重启容器才能生效：
 

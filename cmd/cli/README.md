@@ -1,14 +1,18 @@
 # OmniFlow CLI 开发规范
 
+`of lib ls` 和 `of lib get` 可查看资料库保护状态。受保护资料库的内容请求需要桌面设备授权，普通 CLI 会话收到 `LIBRARY_LOCKED`。见 [资料库访问锁](../../docs/architecture/library-access-lock.md)。
+
 库标签定义使用 `of tag ls|create|update|rm --library-id <id>`。`tag ls` 支持服务端 `--keyword`、`--dimension`、`--usage content|file_label`、`--presets-only`、`--ids`、`--node-id`、`--enabled` 和 `--limit/--cursor`，每次只取一页。创建预设示例为 `of tag create --library-id 3 --name 红色 --color '#DE413B' --usage file_label --preset-key red --dry-run`。写操作支持 `--dry-run`。`update` 只发送显式字段，空说明可用 `--description ''` 清除，停用可用 `--enabled 0`。所有命令支持 `--json`，完整参数见 `of help tag <action>`。
 
 节点标签使用 `of fs tags/tags-update`，读取时可指定 `--usage`。`of tag badges --library-id 3 --node-ids 12,15 --json` 批量返回文件标签色点，每个节点的色点按最近绑定顺序排列。`of lib get --library-id 3 --json` 读取资料库摘要。
+
+`of fs rename --node-id <id> --name <主体名> [--ext <后缀>]` 可单独调整文件扩展名。省略 `--ext` 时保留当前扩展名。
 
 `of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json` 对明确旧值快照批量改名；文件为 items 数组。提交不明时使用 `of fs rename-status --library-id 3 --operation-id <uuid> --json` 查询持久回执，不能把 not_found 当作无在途操作。详见 [条件批量改名](../../docs/architecture/node-conditional-rename.md)。
 
 `of fs tags` / `of fs tags-update` 提供节点正式标签查询和原子增删；后者支持 `--add-tag-ids`、`--remove-tag-ids`、`--dry-run`，两者都要求 `--library-id`、`--node-id`，支持 `--json`。见 [节点标签增量契约](../../docs/architecture/node-tag-delta.md)。
 
-只读资料库目录查询使用 `of fs browse`，支持 `--mode root|children|search|node`、`--node-id`、`--parent-id`、`--ancestor-id`、`--keyword`、`--node-type`、`--tag-ids`、`--tag-match-mode`、`--limit`、`--cursor`、`--base-url` 和 `--json`。必须传 `--library-id`；详情见 [元数据查询契约](../../docs/architecture/node-metadata-query.md)。不修改原 `fs ls/search` 行为。
+只读资料库目录查询使用 `of fs browse`，支持 `--mode root|children|search|node`、`--node-id`、`--parent-id`、`--ancestor-id`、`--keyword`、`--node-type`、`--tag-ids`、`--tag-match-mode`、`--include-covers`、`--limit`、`--cursor`、`--base-url` 和 `--json`。必须传 `--library-id`；详情见 [元数据查询契约](../../docs/architecture/node-metadata-query.md)。不修改原 `fs ls/search` 行为。
 
 本目录存放 CLI 入口。当前 CLI 采用“薄入口 + 传输层命令实现”的结构：
 
@@ -98,6 +102,8 @@ of fs configure --node-id 123 --built-in-type COMIC --archive-mode 1 \
 - `of auth status` 在未登录态会返回非零退出码，便于脚本判断。
 
 ## 5. 配置与安全约定
+
+`of auth login --username demo --password-stdin` 从标准输入读取一行密码，适用于凭据管理器或脚本通过管道登录。`--password <value>` 与 `--password-stdin` 二选一，空密码会报错。
 
 - 默认地址：`http://127.0.0.1:8850`
 - 本地会话文件：`~/.omniflow/cli.json`（权限 0600）

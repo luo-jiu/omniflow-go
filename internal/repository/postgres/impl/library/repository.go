@@ -131,3 +131,37 @@ func (r *LibraryRepository) LibraryOwnerID(ctx context.Context, id uint64) (uint
 	}
 	return lib.UserID, nil
 }
+
+// LibraryAccessPolicy returns the active library owner and its current lock generation.
+func (r *LibraryRepository) LibraryAccessPolicy(ctx context.Context, id uint64) (domainlibrary.AccessLockPolicy, error) {
+	q := r.query(ctx).Library
+	row, err := q.WithContext(ctx).Select(q.UserID, q.AccessLockPublicKey, q.AccessLockVersion).
+		Where(q.ID.Eq(int64(id))).First()
+	if err != nil {
+		return domainlibrary.AccessLockPolicy{}, mapDBError(err)
+	}
+	policy := domainlibrary.AccessLockPolicy{Version: row.AccessLockVersion}
+	if row.UserID != nil {
+		policy.OwnerID = uint64(*row.UserID)
+	}
+	if row.AccessLockPublicKey != nil {
+		policy.PublicKey = *row.AccessLockPublicKey
+	}
+	return policy, nil
+}
+
+// UpdateLibraryAccessPolicy replaces the key only if the owner and previous generation still match.
+func (r *LibraryRepository) UpdateLibraryAccessPolicy(
+	ctx context.Context, id, ownerID uint64, version int64, publicKey []byte,
+) (bool, error) {
+	q := r.query(ctx).Library
+	result, err := q.WithContext(ctx).Where(q.ID.Eq(int64(id)), q.UserID.Eq(int64(ownerID)), q.AccessLockVersion.Eq(version)).
+		Updates(map[string]any{
+			"access_lock_public_key": publicKey,
+			"access_lock_version":    version + 1,
+		})
+	if err != nil {
+		return false, mapDBError(err)
+	}
+	return result.RowsAffected == 1, nil
+}

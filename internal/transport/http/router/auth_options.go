@@ -16,6 +16,9 @@ func buildAuthOptions(authHandler *handler.AuthHandler) middleware.AuthOptions {
 			"GET /api/v1/user/exists",
 			"POST /api/v1/files/upload",
 			"GET /api/v1/files/link",
+			"GET " + middleware.DirectoryContentPath,
+			"HEAD " + middleware.DirectoryContentPath,
+			"OPTIONS " + middleware.DirectoryContentPath,
 		},
 		Authenticator: authHandler,
 	}

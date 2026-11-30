@@ -436,6 +436,9 @@ func (u *UploadSessionUseCase) claimAbort(
 		if session.ActorID != act.ID {
 			return fmt.Errorf("%w: upload session not found", ErrNotFound)
 		}
+		if err := u.authorize(txCtx, act, session.LibraryID, authz.ActionUpload); err != nil {
+			return err
+		}
 		if !session.ExpiresAt.IsZero() && time.Now().UTC().After(session.ExpiresAt) {
 			return fmt.Errorf("%w: upload session lease expired", ErrExpired)
 		}
@@ -475,7 +478,7 @@ func (u *UploadSessionUseCase) loadSession(ctx context.Context, act actor.Actor,
 	return session, nil
 }
 
-// loadOwnedSession 拉取并校验 actor + 过期。actor 不匹配按 ErrNotFound 返回防枚举。
+// loadOwnedSession 校验 actor、当前资料库上传权限和会话有效期。
 func (u *UploadSessionUseCase) loadOwnedSession(ctx context.Context, act actor.Actor, uploadID string) (domainsession.UploadSession, error) {
 	id := strings.TrimSpace(uploadID)
 	if id == "" {
@@ -490,6 +493,9 @@ func (u *UploadSessionUseCase) loadOwnedSession(ctx context.Context, act actor.A
 	}
 	if session.ActorID != act.ID {
 		return domainsession.UploadSession{}, fmt.Errorf("%w: upload session not found", ErrNotFound)
+	}
+	if err := u.authorize(ctx, act, session.LibraryID, authz.ActionUpload); err != nil {
+		return domainsession.UploadSession{}, err
 	}
 	if !session.ExpiresAt.IsZero() && time.Now().UTC().After(session.ExpiresAt) {
 		return domainsession.UploadSession{}, fmt.Errorf("%w: upload session lease expired", ErrExpired)

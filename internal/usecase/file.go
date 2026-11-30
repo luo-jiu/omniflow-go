@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"omniflow-go/internal/repository"
 	"omniflow-go/internal/storage"
 )
 
@@ -27,11 +29,21 @@ type GetObjectLinkQuery struct {
 }
 
 type FileUseCase struct {
-	store storage.ObjectStorage
+	store       storage.ObjectStorage
+	libraryKeys libraryObjectKeyLookup
 }
 
-func NewFileUseCase(store storage.ObjectStorage) *FileUseCase {
-	return &FileUseCase{store: store}
+type libraryObjectKeyLookup interface {
+	HasLibraryObjectKey(ctx context.Context, bucket, objectKey string) (bool, error)
+}
+
+// NewFileUseCase 创建旧对象接口，保护资料库使用的现有对象键。
+func NewFileUseCase(store storage.ObjectStorage, nodes *repository.NodeRepository) *FileUseCase {
+	files := &FileUseCase{store: store}
+	if nodes != nil {
+		files.libraryKeys = nodes
+	}
+	return files
 }
 
 func (u *FileUseCase) UploadAndGetLink(ctx context.Context, cmd UploadObjectCommand) (string, error) {
@@ -47,7 +59,7 @@ func (u *FileUseCase) UploadAndGetLink(ctx context.Context, cmd UploadObjectComm
 		return "", fmt.Errorf("%w: file size must be >= 0", ErrInvalidArgument)
 	}
 
-	objectName, err := buildObjectName(cmd.Path, cmd.FileName)
+	objectName, err := u.legacyObjectName(ctx, cmd.Path, cmd.FileName)
 	if err != nil {
 		return "", err
 	}
@@ -77,7 +89,7 @@ func (u *FileUseCase) GetFileLink(ctx context.Context, query GetObjectLinkQuery)
 		return "", err
 	}
 
-	objectName, err := buildObjectName(query.Path, query.FileName)
+	objectName, err := u.legacyObjectName(ctx, query.Path, query.FileName)
 	if err != nil {
 		return "", err
 	}
@@ -109,6 +121,31 @@ func buildObjectName(pathValue, fileName string) (string, error) {
 		pathValue = "default"
 	}
 	return pathValue + "/" + name, nil
+}
+
+func (u *FileUseCase) legacyObjectName(ctx context.Context, pathValue, fileName string) (string, error) {
+	objectName, err := buildObjectName(pathValue, fileName)
+	if err != nil {
+		return "", err
+	}
+	if path.Clean(objectName) != objectName || strings.ContainsAny(objectName, "\\\x00\r\n") {
+		return "", fmt.Errorf("%w: invalid object path", ErrInvalidArgument)
+	}
+	root, _, _ := strings.Cut(objectName, "/")
+	if strings.EqualFold(root, "libraries") {
+		return "", ErrForbidden
+	}
+	if u.libraryKeys == nil {
+		return "", fmt.Errorf("library object lookup not configured")
+	}
+	registered, err := u.libraryKeys.HasLibraryObjectKey(ctx, u.store.Bucket(), objectName)
+	if err != nil {
+		return "", err
+	}
+	if registered {
+		return "", ErrForbidden
+	}
+	return objectName, nil
 }
 
 func (u *FileUseCase) ensureStoreConfigured() error {

@@ -808,3 +808,43 @@ func newTestPresignedServer(t *testing.T) *testPresignedServer {
 	s.url = s.server.URL
 	return s
 }
+
+func TestFileRenameOptionalExtension(t *testing.T) {
+	t.Setenv(envUsername, "tester")
+	t.Setenv(envToken, "test-token")
+	for _, tt := range []struct {
+		name     string
+		supplied bool
+		ext      string
+	}{
+		{name: "retain"},
+		{name: "set", supplied: true, ext: "png"},
+		{name: "clear", supplied: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPatch || r.URL.RequestURI() != "/api/v1/nodes/42/rename?dryRun=true" || r.Header.Get("Authorization") != "Bearer test-token" {
+					t.Errorf("unexpected rename request: %s %s", r.Method, r.URL.RequestURI())
+				}
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				extension, supplied := body["ext"]
+				if supplied != tt.supplied || extension != tt.ext || body["name"] != "photo" {
+					t.Errorf("unexpected payload: %v", body)
+				}
+				_, _ = io.WriteString(w, `{"code":"0","data":null}`)
+			}))
+			defer server.Close()
+			args := []string{"fs", "rename", "--node-id", "42", "--name", "photo", "--dry-run", "--base-url", server.URL}
+			if tt.supplied {
+				args = append(args, "--ext", tt.ext)
+			}
+			stderr := new(strings.Builder)
+			if code := NewApp(io.Discard, stderr).Run(args); code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+		})
+	}
+}

@@ -1,6 +1,6 @@
 # 节点元数据查询契约
 
-更新时间：2026-10-02
+更新时间：2026-11-30
 
 ## 概述
 
@@ -23,11 +23,14 @@
 | `names` | 最多两个精确存储名称，用于路径解析的完整文件名与去扩展名候选 |
 | `nodeType` | `dir` / `file` |
 | `tagIds` / `tagMatchMode` | 最多 50 个标签，ANY（默认）/ ALL |
+| `includeCovers` | 可选布尔值，默认关闭。开启后，为本页内置媒体目录返回有序的封面图片节点 ID |
 | `limit` / `cursor` | 默认 50，最大 100；续页使用上次 nextCursor |
 
 root / node 不接受筛选或游标，目录与子树范围必须属于当前资料库。非法参数映射现有参数错误，缺失节点映射 404，权限错误沿用原有读权限语义。
 
 `data` 包含 `root`、`entries`、`hasMore`、可选 `nextCursor`。节点字段为 `id/libraryId/parentId/name/type/path/ext/mimeType/fileSize/storageProvider/storageProviderLabel/builtInType/archiveMode/updatedAt`，`builtInType` 与 `archiveMode` 始终返回，后者为 `0/1`；`updatedAt` 保留 RFC3339Nano 精度，可作为节点配置的版本条件。其他可选字段省略；不返回对象键、endpoint、bucket、viewMeta 或凭据。根路径为 `/`，不包含资料库显示名；文件路径补足扩展名。损坏或缺失祖先链时不提供 path，不虚构位置。
+
+`entries[].coverNodeIds` 只包含同一资料库内可生成缩略图的候选图片。普通漫画、视频、音频、ASMR 目录最多一张，图集及归档最多三张。顺序为指定封面、直属归档单元代表图、直属图片，重复 ID 只出现一次。每个归档最多取排序最前的 12 个直属单元，查询不递归展开下级归档。文件、普通目录和缺图项省略该字段。客户端进入视口后再按这些 ID 请求 `cover` 缩略图，存储离线时保留类型图形。
 
 ## 分页与实现边界
 
@@ -41,7 +44,7 @@ root / node 不接受筛选或游标，目录与子树范围必须属于当前�
 
 ## CLI
 
-`of fs browse --library-id <id> --mode root|children|search|node --json`。筛选字段使用 kebab-case flags；node 模式使用 `--node-id`。CLI 不解析物理存储、不绕过 HTTP，读取无持久化副作用，不需要 dry-run。
+`of fs browse --library-id <id> --mode root|children|search|node --json`。筛选字段使用 kebab-case flags；内置目录封面使用 `--include-covers`，node 模式使用 `--node-id`。CLI 不解析物理存储、不绕过 HTTP，读取无持久化副作用，不需要 dry-run。
 
 ## 验证
 

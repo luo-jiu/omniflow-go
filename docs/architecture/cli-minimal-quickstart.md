@@ -33,10 +33,10 @@ of tag badges --library-id 3 --node-ids 12,15 --json
 of fs browse --library-id 3 --mode root --json
 of fs browse --library-id 3 --mode children --limit 20 --json
 of fs browse --library-id 3 --mode search --keyword 音乐 --node-type dir --json
-of fs browse --library-id 3 --mode node --node-id 88 --json
+of fs browse --library-id 3 --mode node --node-id 88 --include-covers --json
 ```
 
-子目录传 `--parent-id`；子树搜索传 `--ancestor-id`。响应 `hasMore=true` 时保留筛选条件并传 `--cursor <nextCursor>` 续页。元数据可读不代表对象存储在线；规范路径和安全字段见 [查询契约](node-metadata-query.md)。
+`--include-covers` 返回内置目录有序的 `coverNodeIds`。子目录传 `--parent-id`；子树搜索传 `--ancestor-id`。响应 `hasMore=true` 时保留筛选条件并传 `--cursor <nextCursor>` 续页。元数据可读不代表对象存储在线；规范路径和安全字段见 [查询契约](node-metadata-query.md)。
 
 该 CLI 放在同仓库，目标是最小可用：
 
@@ -61,7 +61,7 @@ GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
 ./bin/of --help
 ./bin/of config show
 ./bin/of health
-./bin/of auth login --username <username> --password <password>
+./bin/of auth login --username demo --password-stdin < /path/to/password-file
 ./bin/of auth status
 ./bin/of auth whoami
 ./bin/of auth logout
@@ -69,6 +69,8 @@ GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
 ./bin/of help fs mkdir --examples
 ./bin/of fs mkdir --library-id <id> --name <name> [--parent-id <id>|--parent-path </a/b>] [--conflict-policy <error|auto_rename>]
 ./bin/of fs rename --node-id <id> --name <new_name>
+# 同时设置文件扩展名，传入空字符串可清除扩展名
+of fs rename --node-id <id> --name <new_name> --ext png --dry-run
 ./bin/of help fs configure --examples
 ./bin/of fs configure --node-id <id> [--library-id <id>] [--expected-updated-at <timestamp>] [--require-directory] [--built-in-type <type>] [--archive-mode <0|1>] [--view-meta <json>] [--dry-run] [--json]
 ./bin/of fs mv --library-id <id> (--node-id <id>|--node-path </a/b>) (--new-parent-id <id>|--new-parent-path </a/b>) [--before-node-id <id>] [--name <new_name>]
@@ -115,6 +117,8 @@ GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
 - `auto_rename`：自动改名为 `name`、`name (1)`、`name (2)`
 
 ## 3. 本地会话文件
+
+`--password-stdin` 读取标准输入的第一行密码，支持文件重定向和管道。也可以通过 `--password <value>` 传入密码，两种方式互斥。
 
 CLI 会把登录会话写到：
 

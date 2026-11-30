@@ -31,6 +31,9 @@ func (u *ResourceMonitorUseCase) Breakdown(
 	if len(options) > 0 {
 		libraryID = options[0].LibraryID
 	}
+	if err := u.authorizeLibraryScope(ctx, principal, libraryID); err != nil {
+		return domain.Breakdown{}, err
+	}
 
 	libraryRows, err := u.repo.CountBreakdownLibraries(ctx, userID, libraryID)
 	if err != nil {

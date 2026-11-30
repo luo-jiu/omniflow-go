@@ -22,7 +22,7 @@ type scrollLibrariesQuery struct {
 }
 
 type libraryIDURI struct {
-	ID uint64 `uri:"id" binding:"required"`
+	ID uint64 `uri:"libraryId" binding:"required"`
 }
 
 type createLibraryRequest struct {

@@ -7,7 +7,7 @@ const resourceDashboardMatrixSQL = `
 		FROM libraries l
 		WHERE l.deleted_at IS NULL
 		  AND l.user_id = ?
-		  AND (? = 0 OR l.id = ?)
+		  AND (l.id = ? OR (? = 0 AND l.access_lock_public_key IS NULL))
 	),
 	scoped_objects AS (
 		SELECT

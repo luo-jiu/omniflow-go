@@ -238,6 +238,8 @@ func (u *MigrationUseCase) ListTasks(ctx context.Context, principal actor.Actor,
 		if err := u.authorize(ctx, principal, uint64(filter.LibraryID), authz.ActionRead); err != nil {
 			return nil, err
 		}
+	} else {
+		filter.OpenLibrariesOnly = true
 	}
 	filter.ActorID = principal.ID
 	return u.repo.ListTasks(ctx, filter)
@@ -277,6 +279,9 @@ func (u *MigrationUseCase) loadTask(ctx context.Context, principal actor.Actor, 
 	}
 	if task.ActorID != principal.ID {
 		return domainmigration.Task{}, fmt.Errorf("%w: migration task not found", ErrNotFound)
+	}
+	if err := u.authorize(ctx, principal, uint64(task.LibraryID), authz.ActionRead); err != nil {
+		return domainmigration.Task{}, err
 	}
 	return task, nil
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 )
@@ -23,6 +24,7 @@ type helpOptions struct {
 }
 
 type App struct {
+	stdin  io.Reader
 	stdout io.Writer
 	stderr io.Writer
 	root   *command
@@ -30,6 +32,7 @@ type App struct {
 
 func NewApp(stdout, stderr io.Writer) *App {
 	app := &App{
+		stdin:  os.Stdin,
 		stdout: stdout,
 		stderr: stderr,
 	}
@@ -137,7 +140,7 @@ func (a *App) buildCommandTree() *command {
 			"of help fs",
 			"of help fs mkdir --examples",
 			"of health",
-			"of auth login --username demo --password demo",
+			"of auth login --username demo --password-stdin < /path/to/password-file",
 		},
 		Children: map[string]*command{},
 	}
@@ -168,16 +171,17 @@ func (a *App) buildCommandTree() *command {
 	auth.Children["login"] = &command{
 		Name:    "login",
 		Summary: "Login with username and password",
-		Usage:   "of auth login --username <name> --password <password> [--base-url <url>] [--json]",
+		Usage:   "of auth login --username <name> (--password <value>|--password-stdin) [--base-url <url>] [--json]",
 		Flags: []string{
 			"--username <name>   login username (required)",
-			"--password <pwd>    login password (required)",
+			"--password <value>  login password",
+			"--password-stdin    read the password from the first line of standard input",
 			"--base-url <url>    API base URL",
 			"--json              output JSON",
 		},
 		Examples: []string{
-			"of auth login --username Loyce --password 123456",
-			"of auth login --username Loyce --password 123456 --json",
+			"of auth login --username demo --password-stdin < /path/to/password-file",
+			"of auth login --username demo --password-stdin --json < /path/to/password-file",
 		},
 		Run: a.runAuthLogin,
 	}
@@ -295,17 +299,18 @@ func (a *App) buildCommandTree() *command {
 	fs.Children["rename"] = &command{
 		Name:    "rename",
 		Summary: "Rename a node",
-		Usage:   "of fs rename --node-id <id> --name <name> [--base-url <url>] [--dry-run] [--json]",
+		Usage:   "of fs rename --node-id <id> --name <name> [--ext <extension>] [--base-url <url>] [--dry-run] [--json]",
 		Flags: []string{
 			"--node-id <id>      target node id (required)",
-			"--name <name>       new node name (required)",
+			"--name <name>       new base name (required)",
+			"--ext <extension>   set file extension; an empty value clears it",
 			"--base-url <url>    API base URL",
 			"--dry-run           preview only, do not commit changes",
 			"--json              output JSON",
 		},
 		Examples: []string{
 			"of fs rename --node-id 123 --name notes",
-			"of fs rename --node-id 123 --name notes --dry-run --json",
+			"of fs rename --node-id 123 --name notes --ext txt --dry-run --json",
 			"of fs rename --node-id 123 --name notes-v2 --json",
 		},
 		Run: a.runFSRename,
@@ -450,18 +455,22 @@ func (a *App) buildCommandTree() *command {
 		Name: "browse", Summary: "Browse and search library metadata with cursor pagination",
 		Usage: "of fs browse --library-id <id> [--mode root|children|search|node] " +
 			"[--node-id <id>] [--parent-id <id>] [--ancestor-id <id>] [--keyword <text>] " +
-			"[--node-type dir|file] [--tag-ids <ids>] [--tag-match-mode ANY|ALL] " +
+			"[--node-type dir|file] [--tag-ids <ids>] [--tag-match-mode ANY|ALL] [--include-covers] " +
 			"[--limit <n>] [--cursor <cursor>] [--base-url <url>] [--json]",
 		Flags: []string{
 			"--library-id <id> required", "--mode <mode> root, children (default), search or node",
 			"--node-id <id> required for node mode", "--parent-id <id> direct children (default root)",
 			"--ancestor-id <id> search subtree", "--keyword <text> literal name substring",
 			"--node-type <type> dir or file", "--tag-ids <ids> comma-separated tags",
-			"--tag-match-mode <mode> ANY or ALL", "--limit <n> page size, 1..100",
+			"--tag-match-mode <mode> ANY or ALL", "--include-covers include ordered cover node IDs",
+			"--limit <n> page size, 1..100",
 			"--cursor <cursor> next page", "--base-url <url> API base URL", "--json output JSON",
 		},
-		Examples: []string{"of fs browse --library-id 3 --mode search --keyword music --json"},
-		Run:      a.runFSBrowse,
+		Examples: []string{
+			"of fs browse --library-id 3 --mode search --keyword music --json",
+			"of fs browse --library-id 3 --mode node --node-id 88 --include-covers --json",
+		},
+		Run: a.runFSBrowse,
 	}
 	archive := &command{
 		Name:     "archive",

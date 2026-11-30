@@ -105,12 +105,17 @@ func (a *App) runFSRename(args []string) error {
 		baseURL string
 		nodeID  uint64
 		name    string
+		ext     *string
 		dryRun  bool
 		jsonOut bool
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.Uint64Var(&nodeID, "node-id", 0, "target node id (required)")
 	fs.StringVar(&name, "name", "", "new node name (required)")
+	fs.Func("ext", "new file extension (empty clears it)", func(value string) error {
+		ext = &value
+		return nil
+	})
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
 	if err := fs.Parse(args); err != nil {
@@ -133,7 +138,7 @@ func (a *App) runFSRename(args []string) error {
 		return err
 	}
 
-	if err := client.RenameNode(context.Background(), nodeID, RenameNodeRequest{Name: name}, dryRun); err != nil {
+	if err := client.RenameNode(context.Background(), nodeID, RenameNodeRequest{Name: name, Ext: ext}, dryRun); err != nil {
 		return err
 	}
 
@@ -142,6 +147,9 @@ func (a *App) runFSRename(args []string) error {
 		"ok":     true,
 		"nodeId": nodeID,
 		"name":   name,
+	}
+	if ext != nil {
+		result["ext"] = *ext
 	}
 	if jsonOut {
 		return a.printJSON(result)

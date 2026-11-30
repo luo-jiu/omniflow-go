@@ -77,12 +77,14 @@ OmniFlow 当前还没有独立的 `node_metadata` 表，节点扩展数据统一
 - `coverNodeId`：封面文件节点
 - `subtitleCount`：伴随字幕数量
 - `durationSeconds` 优先读取媒体节点的 `__omniflowNodeMetadataV1.media.durationSeconds`。普通视频缺少固有时长时，可以用同一媒体节点已有的有限正数 `videoPlayer.duration` 作为展示值，兼容历史播放器状态键。
+- `resumePositionSeconds` 是可选的数字，来自同一媒体节点已保存的 `videoPlayer.currentTime`，兼容历史播放器状态键。与播放器使用相同的续播阈值：已播放至少 2 秒，距保存时长末尾超过 5 秒，且进度低于 98%。位置必须为有限数，保存时长必须为有限正数。无可续播位置时省略。该字段复用当前页已查询的媒体元数据，不增加查询或写入。
+- `playbackProgressUpdatedAt` 是同一播放器状态中的有效 RFC3339 时间戳，支持小数秒。归零或接近片尾的进度仍返回有效时间戳，供前端比较快照新旧。
 - `offset / limit` 必须在数据库层对有效视频单元分页，封面探测、字幕计数和媒体节点识别只面向当前页卡片
 
 当 `cardKind=collection` 时，卡片本身是 `built_in_type=VIDEO` 且 `archive_mode=1` 的直属子目录：
 
 - 只识别当前归档目录的第一代子归档，不在后端递归展开更深层级
-- 不返回 `mediaNodeId` / `durationSeconds`
+- 不返回 `mediaNodeId` / `durationSeconds` / `resumePositionSeconds` / `playbackProgressUpdatedAt`
 - 封面规则与普通视频单元一致：优先读取 `view_meta.coverNodeId`，缺失时探测合集目录第一代图片文件作为 `coverNodeId`
 - 前端应把它作为“合集”入口展示，双击后继续请求该子归档的 `archive/cards`
 
@@ -144,6 +146,7 @@ CLI `of fs configure` 同步提供 `--library-id`、`--expected-updated-at`、`-
 
 - 单元测试覆盖 `__omniflowNodeMetadataV1.media.durationSeconds` 的解析与写回。
 - 视频归档卡片接口验证已有 duration 时直接返回。
+- 视频归档续播字段验证现代与历史状态、有效进度、片尾阈值与无进度时的省略行为。
 - 本地有 `ffprobe` 时，可手工验证缺失 duration 的视频卡片在首次读取后写回 `view_meta`，再次读取直接返回 `durationSeconds`。
 - 本地无 `ffprobe` 时接口仍正常返回。缺少固有时长的普通视频在保存过有效的播放器时长后仍可显示 `durationSeconds`。
 

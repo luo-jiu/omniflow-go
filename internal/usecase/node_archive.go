@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"omniflow-go/internal/actor"
 	domainnode "omniflow-go/internal/domain/node"
@@ -20,15 +21,17 @@ type ListArchiveCardsQuery struct {
 }
 
 type ArchiveCardItem struct {
-	ID              uint64  `json:"id"`
-	Name            string  `json:"name"`
-	SortOrder       int     `json:"sortOrder"`
-	CardKind        string  `json:"cardKind"`
-	ViewMeta        string  `json:"viewMeta,omitempty"`
-	CoverNodeID     uint64  `json:"coverNodeId,omitempty"`
-	MediaNodeID     uint64  `json:"mediaNodeId,omitempty"`
-	SubtitleCount   int     `json:"subtitleCount,omitempty"`
-	DurationSeconds float64 `json:"durationSeconds,omitempty"`
+	ID                        uint64  `json:"id"`
+	Name                      string  `json:"name"`
+	SortOrder                 int     `json:"sortOrder"`
+	CardKind                  string  `json:"cardKind"`
+	ViewMeta                  string  `json:"viewMeta,omitempty"`
+	CoverNodeID               uint64  `json:"coverNodeId,omitempty"`
+	MediaNodeID               uint64  `json:"mediaNodeId,omitempty"`
+	SubtitleCount             int     `json:"subtitleCount,omitempty"`
+	DurationSeconds           float64 `json:"durationSeconds,omitempty"`
+	ResumePositionSeconds     float64 `json:"resumePositionSeconds,omitempty"`
+	PlaybackProgressUpdatedAt string  `json:"playbackProgressUpdatedAt,omitempty"`
 }
 
 type ListArchiveCardsResult struct {
@@ -73,16 +76,34 @@ func shouldWarmupArchiveMediaDuration(builtInType string, mediaNodeID uint64, du
 	return mediaNodeID > 0 && durationSeconds <= 0
 }
 
-func resolveArchiveCardDuration(builtInType, cardKind string, mediaNodeID uint64, mediaViewMeta string) (float64, bool) {
-	if cardKind == "collection" {
-		return 0, false
+func (item *ArchiveCardItem) applyMediaMetadata(builtInType, mediaViewMeta string) bool {
+	if item.CardKind == "collection" {
+		return false
 	}
-	intrinsicDuration := resolveNodeMediaDurationFromMeta(mediaViewMeta)
-	warmup := shouldWarmupArchiveMediaDuration(builtInType, mediaNodeID, intrinsicDuration)
-	if intrinsicDuration == 0 && builtInType == "VIDEO" && mediaNodeID > 0 {
-		return resolveVideoPlaybackDurationFromMeta(mediaViewMeta), warmup
+	meta := parseJSONMap(mediaViewMeta)
+	item.DurationSeconds = resolveNodeMediaDuration(meta)
+	warmup := shouldWarmupArchiveMediaDuration(builtInType, item.MediaNodeID, item.DurationSeconds)
+	if builtInType != "VIDEO" || item.MediaNodeID == 0 {
+		return warmup
 	}
-	return intrinsicDuration, warmup
+	playback := resolveVideoPlaybackState(meta)
+	playbackDuration := parsePositiveFloat64(playback["duration"])
+	if item.DurationSeconds == 0 {
+		item.DurationSeconds = playbackDuration
+	}
+	position := parsePositiveFloat64(playback["currentTime"])
+	// 续播阈值与视频播放器一致，使用保存位置对应的播放时长。
+	if playbackDuration > 0 && position >= 2 &&
+		position < playbackDuration-5 && position/playbackDuration < 0.98 {
+		item.ResumePositionSeconds = position
+	}
+	if updatedAt, ok := playback["updatedAt"].(string); ok {
+		updatedAt = strings.TrimSpace(updatedAt)
+		if _, err := time.Parse(time.RFC3339Nano, updatedAt); err == nil {
+			item.PlaybackProgressUpdatedAt = updatedAt
+		}
+	}
+	return warmup
 }
 
 func normalizeArchiveCardOffset(value int) int {
@@ -164,24 +185,22 @@ func (u *NodeUseCase) ListArchiveCards(
 		if coverNodeID == 0 && builtInType != "AUDIO" {
 			missingParentIDs = append(missingParentIDs, unit.ID)
 		}
-		cardKind := normalizeArchiveCardKind(unit.CardKind)
-		durationSeconds, warmup := resolveArchiveCardDuration(builtInType, cardKind, unit.MediaNodeID, unit.MediaViewMeta)
-		if warmup {
+		item := ArchiveCardItem{
+			ID:            unit.ID,
+			Name:          unit.Name,
+			SortOrder:     unit.SortOrder,
+			CardKind:      normalizeArchiveCardKind(unit.CardKind),
+			ViewMeta:      strings.TrimSpace(unit.ViewMeta),
+			CoverNodeID:   coverNodeID,
+			MediaNodeID:   unit.MediaNodeID,
+			SubtitleCount: unit.SubtitleCount,
+		}
+		if item.applyMediaMetadata(builtInType, unit.MediaViewMeta) {
 			missingDurationCandidates = append(missingDurationCandidates, archiveMediaDurationWarmupCandidate{
 				MediaNodeID: unit.MediaNodeID,
 			})
 		}
-		items = append(items, ArchiveCardItem{
-			ID:              unit.ID,
-			Name:            unit.Name,
-			SortOrder:       unit.SortOrder,
-			CardKind:        cardKind,
-			ViewMeta:        strings.TrimSpace(unit.ViewMeta),
-			CoverNodeID:     coverNodeID,
-			MediaNodeID:     unit.MediaNodeID,
-			SubtitleCount:   unit.SubtitleCount,
-			DurationSeconds: durationSeconds,
-		})
+		items = append(items, item)
 	}
 
 	if builtInType != "AUDIO" && len(missingParentIDs) > 0 {
@@ -293,7 +312,14 @@ func (u *NodeUseCase) ListFileStorageInfo(
 	if err := u.AuthorizeRead(ctx, principal, libraryID); err != nil {
 		return nil, err
 	}
+	return u.listFileStorageInfo(ctx, libraryID, nodeIDs)
+}
 
+func (u *NodeUseCase) listFileStorageInfo(
+	ctx context.Context,
+	libraryID uint64,
+	nodeIDs []uint64,
+) ([]FileStorageInfo, error) {
 	normalized := normalizePositiveUint64List(nodeIDs)
 	if len(normalized) == 0 {
 		return []FileStorageInfo{}, nil

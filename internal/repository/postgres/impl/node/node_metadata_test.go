@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 	domainnode "omniflow-go/internal/domain/node"
 	pgmodel "omniflow-go/internal/repository/postgres/model"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,5 +79,22 @@ func TestMetadataProjectionIncludesResourceConfigurationAndPreciseVersion(t *tes
 		if fields["builtInType"] != "ASMR" || fields["archiveMode"] != float64(mode) || fields["updatedAt"] != "2026-10-01T01:02:03.123456Z" {
 			t.Fatalf("configuration/version projection lost precision or zero: %s", body)
 		}
+	}
+}
+
+func TestMetadataCoverSelectionKeepsUnitOrderAndSkipsInvalidReferences(t *testing.T) {
+	sources := []metadataCoverSource{
+		{RootID: 10, UnitID: 10, ImageID: 77},
+		{RootID: 10, UnitID: 11, ImageID: 81},
+		{RootID: 10, UnitID: 12, ImageID: 82},
+		{RootID: 10, UnitID: 13, ImageID: 83},
+		{RootID: 10, UnitID: 14, ImageID: 84},
+		{RootID: 20, UnitID: 20, ImageID: 91},
+		{RootID: 20, UnitID: 20, ImageID: 92},
+	}
+	pinned := map[uint64]uint64{10: 70, 11: 70, 12: 888, 13: 73, 20: 999}
+	got := selectMetadataCovers(sources, pinned, map[uint64]bool{70: true, 73: true})
+	if !slices.Equal(got[10], []uint64{70, 82, 73}) || !slices.Equal(got[20], []uint64{91, 92}) {
+		t.Fatalf("unexpected covers: %v", got)
 	}
 }

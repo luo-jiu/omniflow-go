@@ -9,10 +9,11 @@ func toDomainLibraryModel(row *pgmodel.Library) domainlibrary.Library {
 	}
 
 	return domainlibrary.Library{
-		ID:      uint64(row.ID),
-		UserID:  uint64(derefInt64(row.UserID)),
-		Name:    row.Name,
-		Starred: row.Starred,
+		ID:           uint64(row.ID),
+		UserID:       uint64(derefInt64(row.UserID)),
+		Name:         row.Name,
+		Starred:      row.Starred,
+		AccessLocked: row.AccessLockPublicKey != nil,
 	}
 }
 

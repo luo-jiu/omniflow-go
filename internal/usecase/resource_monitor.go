@@ -5,10 +5,12 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"omniflow-go/internal/actor"
+	"omniflow-go/internal/authz"
 	domain "omniflow-go/internal/domain/resourcemonitor"
 	"omniflow-go/internal/storage"
 )
@@ -17,9 +19,26 @@ var errResourceMonitorRepositoryNotConfigured = errors.New("resource monitor rep
 
 // ResourceMonitorUseCase 编排资源监测控制台的只读快照。
 type ResourceMonitorUseCase struct {
-	repo      domain.Repository
-	redisRepo domain.RedisProbeRepository
-	registry  *storage.StorageRegistry
+	repo       domain.Repository
+	redisRepo  domain.RedisProbeRepository
+	registry   *storage.StorageRegistry
+	authorizer authz.Authorizer
+}
+
+// NewResourceMonitorUseCaseWithAuthorizer protects single-library aggregate reads.
+func NewResourceMonitorUseCaseWithAuthorizer(
+	repo domain.Repository, redisRepo domain.RedisProbeRepository, registry *storage.StorageRegistry, authorizer authz.Authorizer,
+) *ResourceMonitorUseCase {
+	u := NewResourceMonitorUseCase(repo, redisRepo, registry)
+	u.authorizer = authorizer
+	return u
+}
+
+func (u *ResourceMonitorUseCase) authorizeLibraryScope(ctx context.Context, principal actor.Actor, libraryID uint64) error {
+	if libraryID == 0 || u.authorizer == nil {
+		return nil
+	}
+	return u.authorizer.Authorize(ctx, principal, authz.Resource{Kind: "library", ID: strconv.FormatUint(libraryID, 10)}, authz.ActionRead)
 }
 
 // ResourceMonitorSnapshotOptions 表示资源监测快照的可选范围。
@@ -81,6 +100,9 @@ func (u *ResourceMonitorUseCase) Distribution(
 	libraryID := uint64(0)
 	if len(options) > 0 {
 		libraryID = options[0].LibraryID
+	}
+	if err := u.authorizeLibraryScope(ctx, principal, libraryID); err != nil {
+		return domain.Snapshot{}, err
 	}
 	rows, err := u.repo.CountStorageDistribution(ctx, userID, libraryID)
 	if err != nil {

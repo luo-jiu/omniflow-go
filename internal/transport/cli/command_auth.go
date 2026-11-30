@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"flag"
+	"io"
 	"strings"
 )
 
@@ -10,14 +13,16 @@ func (a *App) runAuthLogin(args []string) error {
 	fs := a.newFlagSet("auth login")
 
 	var (
-		baseURL  string
-		username string
-		password string
-		jsonOut  bool
+		baseURL       string
+		username      string
+		password      string
+		passwordStdin bool
+		jsonOut       bool
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.StringVar(&username, "username", "", "login username")
 	fs.StringVar(&password, "password", "", "login password")
+	fs.BoolVar(&passwordStdin, "password-stdin", false, "read the password from the first line of standard input")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -27,9 +32,28 @@ func (a *App) runAuthLogin(args []string) error {
 	}
 
 	username = strings.TrimSpace(username)
+	if username == "" {
+		return errors.New("`--username` is required")
+	}
+	if passwordStdin {
+		var passwordSupplied bool
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "password" {
+				passwordSupplied = true
+			}
+		})
+		if passwordSupplied {
+			return errors.New("`--password` and `--password-stdin` cannot be used together")
+		}
+		line, err := bufio.NewReader(a.stdin).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return errors.New("could not read password from stdin")
+		}
+		password = line
+	}
 	password = strings.TrimSpace(password)
-	if username == "" || password == "" {
-		return errors.New("`--username` and `--password` are required")
+	if password == "" {
+		return errors.New("provide a non-empty password with `--password` or `--password-stdin`")
 	}
 
 	session, client, err := a.resolveClient(baseURL, false)

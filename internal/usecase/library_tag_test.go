@@ -110,6 +110,61 @@ func TestLibraryFileLabelPresetReuseAndDeletion(t *testing.T) {
 	}
 }
 
+func TestLibraryFileLabelPresetRejectsRenameAndRecolor(t *testing.T) {
+	newName := "新的名称"
+	newColor := "#123456"
+	for _, test := range []struct {
+		name    string
+		command LibraryTagUpdateCommand
+	}{
+		{name: "rename", command: LibraryTagUpdateCommand{Name: &newName}},
+		{name: "recolor dry run", command: LibraryTagUpdateCommand{Color: &newColor, DryRun: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			u, mock := newLibraryTagTest(t)
+			mock.ExpectBegin()
+			mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR UPDATE`).WillReturnRows(
+				sqlmock.NewRows([]string{"id", "library_id", "name", "color", "usage", "preset_key"}).
+					AddRow(11, 3, "红色", "#DE413B", "file_label", "red"),
+			)
+			mock.ExpectRollback()
+
+			command := test.command
+			command.LibraryID, command.TagID = 3, 11
+			if _, err := u.UpdateLibraryTag(context.Background(), command); !errors.Is(err, ErrConflict) {
+				t.Fatalf("preset update: %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestLibraryFileLabelPresetCanBeDisabled(t *testing.T) {
+	u, mock := newLibraryTagTest(t)
+	presetRows := func(enabled bool) *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"id", "library_id", "name", "color", "usage", "preset_key", "enabled"}).
+			AddRow(11, 3, "红色", "#DE413B", "file_label", "red", enabled)
+	}
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT .* FROM "tags" .*FOR UPDATE`).WillReturnRows(presetRows(true))
+	mock.ExpectExec(`UPDATE "tags" SET "enabled"=\$1,"updated_at"=\$2 WHERE`).
+		WithArgs(false, sqlmock.AnyArg(), uint64(11), uint64(3), "resource").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT .* FROM "tags"`).WillReturnRows(presetRows(false))
+	mock.ExpectCommit()
+
+	disabled := 0
+	result, err := u.UpdateLibraryTag(context.Background(), LibraryTagUpdateCommand{LibraryID: 3, TagID: 11, Enabled: &disabled})
+	if err != nil || result.Enabled != 0 || result.Name != "红色" || result.Color != "#DE413B" {
+		t.Fatalf("preset disable: %+v, %v", result, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLibraryFileLabelBadgesAreGroupedAndOrderedByRecentBinding(t *testing.T) {
 	u, mock := newLibraryTagTest(t)
 	mock.ExpectQuery(`SELECT .* FROM "node_tag_rel" INNER JOIN "tags" .* INNER JOIN "nodes" .*`+

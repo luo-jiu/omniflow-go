@@ -6,7 +6,7 @@
 
 资源标签定义和节点标签关系均属于资料库，分别使用资料库读、写权限。定义仍保存在 `tags`，`library_id` 为空的旧账号/UI 标签保留兼容。新资源标签不再要求 `type/resourceKind/targetKinds`：对外兼容字段统一为 `GENERAL/resource/null/[]`。`dimension` 是可选的自由分类，默认 `custom`，允许中文，首尾去空白并转小写，最多 64 个字符。
 
-库标签通过 `usage` 标识文件标签（`file_label`）或内容标签（`content`）。历史库标签与兼容定义归入内容标签，既有标签 ID 和关系保留。七色预设使用固定 `presetKey`，允许改名、换色和停用。颜色用于显示，关系始终绑定标签 ID。
+库标签通过 `usage` 标识文件标签（`file_label`）或内容标签（`content`）。历史库标签与兼容定义归入内容标签，既有标签 ID 和关系保留。七色预设使用固定 `presetKey`，已创建的名称和颜色固定，仍可通过 API 停用。颜色用于显示，关系始终绑定标签 ID。
 
 `node_tag_rel` 是直接关系的唯一事实源，标签不自动继承。新增库标签不再校验旧 `tag_bind_policies/node_resource_targets`。旧 UI、资源类型投影和历史绑定策略暂不删除；它们不决定库标签能否贴到一个节点。
 
@@ -34,7 +34,7 @@
 ## 写入
 
 - `POST /api/v1/tags` 请求包含 `libraryId/name`，可选 `dimension/color/textColor/sortOrder/enabled/description`。`usage` 默认 `content`。创建文件标签可传 `usage=file_label`。七色快捷项按需创建，可传 `presetKey` 为 `red/orange/yellow/green/blue/indigo/violet`。并发执行或重复创建同库同键的预设返回已有定义。
-- `PUT /api/v1/tags/:tagId` 包含 `libraryId`，其他字段按实际出现的字段更新，不因省略而重置；`textColor/description` 的 null 或空字符串表示清空。
+- `PUT /api/v1/tags/:tagId` 包含 `libraryId`，其他字段按实际出现的字段更新，省略字段保留原值。`textColor/description` 的 null 或空字符串表示清空。更改七色预设的名称或颜色返回 409。
 - `DELETE /api/v1/tags/:tagId?libraryId=3` 软删除自定义标签定义，保留既有关系供失效回显与清理。删除七色预设返回 409，可改用停用。
 - 写入沿用 `dryRun=true`，执行同一校验、数据库写入后回滚，不返回已提交成功。
 - 同库、同用途、同分类的有效定义按数据库规范化名称保持唯一。预设和自定义文件标签各有名称空间，因此创建同名自定义文件标签后仍可启用该色预设。名称冲突返回 409。
