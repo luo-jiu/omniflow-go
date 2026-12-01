@@ -5,8 +5,8 @@ import (
 	"errors"
 )
 
-func (a *App) runLibraryGet(args []string) error {
-	fs := a.newFlagSet("lib get")
+func (a *App) runLibraryRead(action string, args []string) error {
+	fs := a.newFlagSet("lib " + action)
 	baseURL := fs.String("base-url", "", "API base URL")
 	libraryID := fs.Uint64("library-id", 0, "required library ID")
 	jsonOut := fs.Bool("json", false, "output JSON")
@@ -23,7 +23,19 @@ func (a *App) runLibraryGet(args []string) error {
 	if err != nil {
 		return err
 	}
-	result, err := client.GetLibrary(context.Background(), *libraryID)
+	ctx := context.Background()
+	if action == "tree-revision" {
+		revision, err := client.GetLibraryTreeRevision(ctx, *libraryID)
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			return a.printJSON(revision)
+		}
+		a.printf("tree=%s labels=%s\n", revision.TreeRevision, revision.LabelRevision)
+		return nil
+	}
+	result, err := client.GetLibrary(ctx, *libraryID)
 	if err != nil {
 		return err
 	}

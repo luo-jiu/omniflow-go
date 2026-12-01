@@ -22,6 +22,7 @@ var defaultTableModels = map[string]string{
 	"users":                  "User",
 	"user_preferences":       "UserPreference",
 	"libraries":              "Library",
+	"library_tree_revisions": "LibraryTreeRevision",
 	"nodes":                  "Node",
 	"node_mutation_receipts": "NodeMutationReceipt",
 	"node_tag_rel":           "NodeTagRel",

@@ -63,9 +63,10 @@ func (a *App) runFSTagsUpdate(args []string) error { return a.runNodeTags(args, 
 func (a *App) runNodeTags(args []string, write bool) error {
 	fs := a.newFlagSet("fs tags")
 	var nodeID, libraryID uint64
-	var baseURL, add, remove, usage string
+	var baseURL, nodePath, add, remove, usage string
 	var dryRun, jsonOut bool
-	fs.Uint64Var(&nodeID, "node-id", 0, "node id (required)")
+	fs.Uint64Var(&nodeID, "node-id", 0, "node id")
+	fs.StringVar(&nodePath, "path", "", "library file or directory display path")
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.StringVar(&baseURL, "base-url", "", "API base URL")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
@@ -82,8 +83,11 @@ func (a *App) runNodeTags(args []string, write bool) error {
 	if err := ensureNoExtraArgs(fs); err != nil {
 		return err
 	}
-	if nodeID == 0 || libraryID == 0 {
-		return errors.New("--node-id and --library-id are required")
+	if libraryID == 0 {
+		return errors.New("--library-id is required")
+	}
+	if err := validateNodeSelector(fs, nodeID, nodePath); err != nil {
+		return err
 	}
 	if usage != "" && usage != "content" && usage != "file_label" {
 		return errors.New("--usage must be content or file_label")
@@ -110,11 +114,18 @@ func (a *App) runNodeTags(args []string, write bool) error {
 	if err != nil {
 		return err
 	}
+	ctx := context.Background()
+	if nodeID == 0 {
+		nodeID, err = client.resolveNodeDisplayPath(ctx, libraryID, nodePath, "")
+		if err != nil {
+			return err
+		}
+	}
 	var out map[string]any
 	if write {
-		out, err = client.UpdateNodeTags(context.Background(), nodeID, NodeTagDeltaRequest{LibraryID: libraryID, AddTagIDs: addIDs, RemoveTagIDs: removeIDs}, dryRun)
+		out, err = client.UpdateNodeTags(ctx, nodeID, NodeTagDeltaRequest{LibraryID: libraryID, AddTagIDs: addIDs, RemoveTagIDs: removeIDs}, dryRun)
 	} else {
-		out, err = client.readNodeTagsByUsage(context.Background(), nodeID, libraryID, usage)
+		out, err = client.readNodeTagsByUsage(ctx, nodeID, libraryID, usage)
 	}
 	if err != nil {
 		return err

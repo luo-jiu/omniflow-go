@@ -141,6 +141,20 @@ func (u *LibraryUseCase) Get(ctx context.Context, principal actor.Actor, id uint
 	return library, err
 }
 
+// TreeRevision 要求资料库内容读取权限，包括锁定资料库的当前解锁凭证。
+func (u *LibraryUseCase) TreeRevision(ctx context.Context, principal actor.Actor, libraryID uint64) (domainlibrary.TreeRevision, error) {
+	if u.authorizer == nil {
+		return domainlibrary.TreeRevision{}, authz.ErrPermissionDenied
+	}
+	if err := u.AuthorizeRead(ctx, principal, libraryID); err != nil {
+		return domainlibrary.TreeRevision{}, err
+	}
+	if err := u.ensureLibrariesConfigured(); err != nil {
+		return domainlibrary.TreeRevision{}, err
+	}
+	return u.libraries.TreeRevision(ctx, libraryID)
+}
+
 func (u *LibraryUseCase) Create(ctx context.Context, cmd CreateLibraryCommand) (domainlibrary.Library, error) {
 	if err := u.ensureLibrariesConfigured(); err != nil {
 		return domainlibrary.Library{}, err

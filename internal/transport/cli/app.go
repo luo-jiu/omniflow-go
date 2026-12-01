@@ -232,7 +232,7 @@ func (a *App) buildCommandTree() *command {
 	lib := &command{
 		Name:     "lib",
 		Summary:  "Library commands",
-		Usage:    "of lib <ls|get> [flags]",
+		Usage:    "of lib <ls|get|tree-revision> [flags]",
 		Children: map[string]*command{},
 	}
 	lib.Children["ls"] = &command{
@@ -257,13 +257,21 @@ func (a *App) buildCommandTree() *command {
 		Summary: "按 ID 查询资料库摘要",
 		Usage:   "of lib get --library-id <id> [flags]",
 		Flags:   []string{"--library-id <id> required library ID", "--base-url <url> API base URL", "--json JSON output"},
-		Run:     a.runLibraryGet,
+		Run:     func(args []string) error { return a.runLibraryRead("get", args) },
+	}
+	lib.Children["tree-revision"] = &command{
+		Name:     "tree-revision",
+		Summary:  "查看目录树与文件标签的变更版本",
+		Usage:    "of lib tree-revision --library-id <id> [flags]",
+		Flags:    lib.Children["get"].Flags,
+		Examples: []string{"of lib tree-revision --library-id 3 --json"},
+		Run:      func(args []string) error { return a.runLibraryRead("tree-revision", args) },
 	}
 
 	fs := &command{
 		Name:     "fs",
 		Summary:  "File system commands",
-		Usage:    "of fs <mkdir|write|rename|rename-batch|rename-status|configure|mv|rm|ls|search|tags|tags-update|archive|recycle|path> [flags]",
+		Usage:    "of fs <mkdir|read|write|rename|rename-batch|rename-status|configure|mv|rm|ls|search|tags|tags-update|archive|recycle|path> [flags]",
 		Children: map[string]*command{},
 	}
 	fs.Children["mkdir"] = &command{
@@ -288,6 +296,14 @@ func (a *App) buildCommandTree() *command {
 			"of fs mkdir --library-id 1 --parent-id 100 --name chapter-1 --json",
 		},
 		Run: a.runFSMkdir,
+	}
+	fs.Children["read"] = &command{
+		Name: "read", Summary: "读取资料库中不超过 8 MiB 的 UTF-8 文本",
+		Usage: "of fs read --library-id <id> (--node-id <id>|--path </a/file.md>) [--base-url <url>] [--json]",
+		Flags: []string{"--library-id <id> 资料库 ID", "--node-id <id> 文件节点 ID", "--path <path> 库内完整文件路径",
+			"--base-url <url> API base URL", "--json 输出含 libraryId、nodeId、content 的 JSON"},
+		Examples: []string{"of fs read --library-id 3 --path /测试/说明.md", "of fs read --library-id 3 --node-id 9 --json"},
+		Run:      a.runFSRead,
 	}
 	fs.Children["write"] = &command{
 		Name: "write", Summary: "Write UTF-8 content to an existing library file",
@@ -330,14 +346,15 @@ func (a *App) buildCommandTree() *command {
 		Run:      a.runFSRenameStatus,
 	}
 	fs.Children["tags"] = &command{
-		Name: "tags", Summary: "读取节点直接标签", Usage: "of fs tags --library-id <id> --node-id <id> [flags]",
-		Flags: []string{"--library-id <id> library id", "--node-id <id> node id", "--usage <content|file_label> filter by tag usage", "--json JSON output", "--base-url <url> API base URL"},
-		Run:   a.runFSTags,
+		Name: "tags", Summary: "读取节点直接标签", Usage: "of fs tags --library-id <id> (--node-id <id>|--path </目录/文件>) [flags]",
+		Flags:    []string{"--library-id <id> library id", "--node-id <id> node id", "--path <path> library file or directory display path", "--usage <content|file_label> filter by tag usage", "--json JSON output", "--base-url <url> API base URL"},
+		Examples: []string{"of fs tags --library-id 3 --path '/测试/测试说明.md' --usage file_label --json"},
+		Run:      a.runFSTags,
 	}
 	fs.Children["tags-update"] = &command{
-		Name: "tags-update", Summary: "原子增删节点标签", Usage: "of fs tags-update --library-id <id> --node-id <id> [--add-tag-ids <ids>] [--remove-tag-ids <ids>] [--dry-run] [--json] [--base-url <url>]",
-		Flags:    []string{"--library-id <id> library id", "--node-id <id> node id", "--add-tag-ids <ids> add comma-separated IDs", "--remove-tag-ids <ids> remove comma-separated IDs", "--dry-run validate without committing", "--json JSON output", "--base-url <url> API base URL"},
-		Examples: []string{"of fs tags-update --library-id 3 --node-id 9 --add-tag-ids 2,3 --remove-tag-ids 4 --dry-run --json"},
+		Name: "tags-update", Summary: "原子增删节点标签", Usage: "of fs tags-update --library-id <id> (--node-id <id>|--path </目录/文件>) [--add-tag-ids <ids>] [--remove-tag-ids <ids>] [--dry-run] [--json] [--base-url <url>]",
+		Flags:    []string{"--library-id <id> library id", "--node-id <id> node id", "--path <path> library file or directory display path", "--add-tag-ids <ids> add comma-separated IDs", "--remove-tag-ids <ids> remove comma-separated IDs", "--dry-run validate without committing", "--json JSON output", "--base-url <url> API base URL"},
+		Examples: []string{"of fs tags-update --library-id 3 --node-id 9 --add-tag-ids 2,3 --remove-tag-ids 4 --dry-run --json", "of fs tags-update --library-id 3 --path '/测试/标签展示' --add-tag-ids 2 --dry-run --json"},
 		Run:      a.runFSTagsUpdate,
 	}
 	fs.Children["configure"] = &command{

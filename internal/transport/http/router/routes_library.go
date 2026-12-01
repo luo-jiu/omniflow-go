@@ -10,6 +10,7 @@ func registerLibraryRoutes(api *gin.RouterGroup, libraryHandler *handler.Library
 	// 资料库
 	api.GET("/libraries/scroll", libraryHandler.Scroll)
 	api.GET("/libraries/:libraryId", libraryHandler.Get)
+	api.GET("/libraries/:libraryId/tree-revision", libraryHandler.TreeRevision)
 	api.GET("/libraries/:libraryId/access-lock", libraryHandler.AccessLockStatus)
 	api.POST("/libraries/:libraryId/access-lock/challenge", libraryHandler.AccessLockChallenge)
 	api.POST("/libraries/:libraryId/access-lock/verify", libraryHandler.AccessLockVerify)

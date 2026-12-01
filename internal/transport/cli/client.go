@@ -495,6 +495,19 @@ func (c *Client) GetLibrary(ctx context.Context, libraryID uint64) (Library, err
 	return out, err
 }
 
+// LibraryTreeRevision 保存资料库目录树和标签各自的版本标识。
+type LibraryTreeRevision struct {
+	TreeRevision  string `json:"treeRevision"`
+	LabelRevision string `json:"labelRevision"`
+}
+
+// GetLibraryTreeRevision 按当前用户的内容访问权限读取版本。
+func (c *Client) GetLibraryTreeRevision(ctx context.Context, libraryID uint64) (LibraryTreeRevision, error) {
+	var out LibraryTreeRevision
+	err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/libraries/%d/tree-revision", libraryID), nil, nil, true, &out)
+	return out, err
+}
+
 func (c *Client) GetLibraryRootNodeID(ctx context.Context, libraryID uint64) (uint64, error) {
 	var out uint64
 	err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/nodes/library/%d/root", libraryID), nil, nil, true, &out)

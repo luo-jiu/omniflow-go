@@ -136,6 +136,8 @@ func TestLibraryTagCLIValidationAndHelp(t *testing.T) {
 		{"tag", "ls", "--library-id", "3", "--limit", "101"},
 		{"tag", "ls", "--library-id", "3", "--ids", "0"},
 		{"tag", "ls", "--library-id", "3", "--usage", "unknown"},
+		{"tag", "ls", "--library-id", "3", "--path", ""},
+		{"tag", "ls", "--library-id", "3", "--node-id", "9", "--path", "/样例"},
 		{"tag", "badges", "--library-id", "3", "--node-ids", "0"},
 		{"tag", "create", "--library-id", "3", "--name", " "},
 		{"tag", "update", "--library-id", "3", "--id", "4"},
@@ -145,5 +147,32 @@ func TestLibraryTagCLIValidationAndHelp(t *testing.T) {
 		if app.Run(args) == 0 {
 			t.Fatal(args)
 		}
+	}
+}
+
+func TestTagListByPathReturnsOnlyMatchingNodeLabels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/nodes/metadata/query":
+			io.WriteString(w, `{"code":"0","data":{"entries":[{"id":9,"libraryId":3,"type":"file","path":"/样例.md"}]}}`)
+		case "/api/v1/tags":
+			query := r.URL.Query()
+			if query.Get("nodeId") != "9" || query.Get("libraryId") != "3" || query.Get("usage") != "file_label" {
+				t.Errorf("unexpected tag filter %s", r.URL.RawQuery)
+			}
+			io.WriteString(w, `{"code":"0","data":{"entries":[{"id":6,"name":"红色","color":"#E34D59"}],"hasMore":false}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(envUsername, "tester")
+	t.Setenv(envToken, "test-token")
+	t.Setenv(envBaseURL, server.URL)
+	var out, stderr bytes.Buffer
+	app := NewApp(&out, &stderr)
+	if app.Run([]string{"tag", "ls", "--library-id", "3", "--path", "/样例.md", "--usage", "file_label", "--json"}) != 0 ||
+		!strings.Contains(out.String(), "红色") {
+		t.Fatalf("stdout=%s stderr=%s", out.String(), stderr.String())
 	}
 }

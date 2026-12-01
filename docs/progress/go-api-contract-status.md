@@ -1,5 +1,7 @@
 # Go API 契约状态摘要
 
+资料库目录提供只读 `GET /api/v1/libraries/:libraryId/tree-revision`。目录结构与库标签分别返回版本，支持客户端发现其他设备或 CLI 已提交的变更。见[节点元数据查询契约](../architecture/node-metadata-query.md#已打开目录的变更检测)。
+
 `metadata/query` 支持可选的 `includeCovers`，按页返回内置目录的图片节点 ID 供标签网格按需读取封面。见 [节点元数据查询契约](../architecture/node-metadata-query.md)。
 
 资料库摘要带 `accessLocked`。服务端通过按库签发的短时设备授权保护内容，并保留所有者查询锁定摘要的能力。见 [资料库访问锁](../architecture/library-access-lock.md)。

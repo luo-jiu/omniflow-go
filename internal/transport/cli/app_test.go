@@ -40,6 +40,32 @@ func TestRunLibraryGetSuccessJSON(t *testing.T) {
 	}
 }
 
+func TestRunLibraryTreeRevision(t *testing.T) {
+	t.Setenv(envToken, "test-token")
+	t.Setenv(envUsername, "tester")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/libraries/42/tree-revision" ||
+			r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("unexpected revision request %s %s", r.Method, r.URL.Path)
+		}
+		io.WriteString(w, `{"code":"0","data":{"treeRevision":"9007199254740993","labelRevision":"8"}}`)
+	}))
+	defer server.Close()
+	t.Setenv(envBaseURL, server.URL)
+	var stdout, stderr bytes.Buffer
+	app := NewApp(&stdout, &stderr)
+	if code := app.Run([]string{"lib", "tree-revision", "--library-id", "42", "--json"}); code != 0 {
+		t.Fatal(stderr.String())
+	}
+	var result LibraryTreeRevision
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result != (LibraryTreeRevision{"9007199254740993", "8"}) {
+		t.Fatalf("unexpected revision: %s", stdout.String())
+	}
+	if code := app.Run([]string{"lib", "tree-revision"}); code == 0 {
+		t.Fatal("expected missing library ID to fail")
+	}
+}
+
 func TestRunFSWriteHelpAndInvalidArguments(t *testing.T) {
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	app := NewApp(stdout, stderr)

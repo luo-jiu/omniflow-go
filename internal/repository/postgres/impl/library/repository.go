@@ -123,6 +123,15 @@ func (r *LibraryRepository) FindByID(ctx context.Context, id uint64) (domainlibr
 	return toDomainLibraryModel(row), nil
 }
 
+// TreeRevision 只读单个资料库的索引项。迁移后未发生过变更的资料库版本为零。
+func (r *LibraryRepository) TreeRevision(ctx context.Context, libraryID uint64) (domainlibrary.TreeRevision, error) {
+	q := r.query(ctx).LibraryTreeRevision
+	var revision domainlibrary.TreeRevision
+	err := q.WithContext(ctx).Select(q.TreeRevision, q.LabelRevision).
+		Where(q.LibraryID.Eq(int64(libraryID))).Scan(&revision)
+	return revision, err
+}
+
 // LibraryOwnerID 返回资料库的 owner 用户 ID。
 func (r *LibraryRepository) LibraryOwnerID(ctx context.Context, id uint64) (uint64, error) {
 	lib, err := r.FindByID(ctx, id)

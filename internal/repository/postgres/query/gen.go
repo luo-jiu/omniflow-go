@@ -18,6 +18,7 @@ var (
 	BrowserBookmark        *browserBookmark
 	BrowserFileMapping     *browserFileMapping
 	Library                *library
+	LibraryTreeRevision    *libraryTreeRevision
 	MigrationTask          *migrationTask
 	MigrationTaskItem      *migrationTaskItem
 	Node                   *node
@@ -42,6 +43,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	BrowserBookmark = &Q.BrowserBookmark
 	BrowserFileMapping = &Q.BrowserFileMapping
 	Library = &Q.Library
+	LibraryTreeRevision = &Q.LibraryTreeRevision
 	MigrationTask = &Q.MigrationTask
 	MigrationTaskItem = &Q.MigrationTaskItem
 	Node = &Q.Node
@@ -67,6 +69,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		BrowserBookmark:        newBrowserBookmark(db, opts...),
 		BrowserFileMapping:     newBrowserFileMapping(db, opts...),
 		Library:                newLibrary(db, opts...),
+		LibraryTreeRevision:    newLibraryTreeRevision(db, opts...),
 		MigrationTask:          newMigrationTask(db, opts...),
 		MigrationTaskItem:      newMigrationTaskItem(db, opts...),
 		Node:                   newNode(db, opts...),
@@ -93,6 +96,7 @@ type Query struct {
 	BrowserBookmark        browserBookmark
 	BrowserFileMapping     browserFileMapping
 	Library                library
+	LibraryTreeRevision    libraryTreeRevision
 	MigrationTask          migrationTask
 	MigrationTaskItem      migrationTaskItem
 	Node                   node
@@ -120,6 +124,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		BrowserBookmark:        q.BrowserBookmark.clone(db),
 		BrowserFileMapping:     q.BrowserFileMapping.clone(db),
 		Library:                q.Library.clone(db),
+		LibraryTreeRevision:    q.LibraryTreeRevision.clone(db),
 		MigrationTask:          q.MigrationTask.clone(db),
 		MigrationTaskItem:      q.MigrationTaskItem.clone(db),
 		Node:                   q.Node.clone(db),
@@ -154,6 +159,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		BrowserBookmark:        q.BrowserBookmark.replaceDB(db),
 		BrowserFileMapping:     q.BrowserFileMapping.replaceDB(db),
 		Library:                q.Library.replaceDB(db),
+		LibraryTreeRevision:    q.LibraryTreeRevision.replaceDB(db),
 		MigrationTask:          q.MigrationTask.replaceDB(db),
 		MigrationTaskItem:      q.MigrationTaskItem.replaceDB(db),
 		Node:                   q.Node.replaceDB(db),
@@ -178,6 +184,7 @@ type queryCtx struct {
 	BrowserBookmark        IBrowserBookmarkDo
 	BrowserFileMapping     IBrowserFileMappingDo
 	Library                ILibraryDo
+	LibraryTreeRevision    ILibraryTreeRevisionDo
 	MigrationTask          IMigrationTaskDo
 	MigrationTaskItem      IMigrationTaskItemDo
 	Node                   INodeDo
@@ -202,6 +209,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		BrowserBookmark:        q.BrowserBookmark.WithContext(ctx),
 		BrowserFileMapping:     q.BrowserFileMapping.WithContext(ctx),
 		Library:                q.Library.WithContext(ctx),
+		LibraryTreeRevision:    q.LibraryTreeRevision.WithContext(ctx),
 		MigrationTask:          q.MigrationTask.WithContext(ctx),
 		MigrationTaskItem:      q.MigrationTaskItem.WithContext(ctx),
 		Node:                   q.Node.WithContext(ctx),

@@ -2,6 +2,10 @@
 
 `of lib ls` 和 `of lib get` 可查看资料库保护状态。受保护资料库的内容请求需要桌面设备授权，普通 CLI 会话收到 `LIBRARY_LOCKED`。见 [资料库访问锁](../../docs/architecture/library-access-lock.md)。
 
+`of lib tree-revision --library-id 3 --json` 读取目录树和文件标签的变更版本。CLI 写入成功后，打开该库的桌面端会自动检查并刷新对应内容。
+
+`of fs read --library-id <id> (--node-id <id>|--path </目录/说明.md>)` 通过当前会话读取最多 8 MiB 的 UTF-8 文本。默认 stdout 保留文件的空白和换行，`--json` 输出 `libraryId`、`nodeId` 和 `content`。路径使用库内的显示文件名（含扩展名）。
+
 库标签定义使用 `of tag ls|create|update|rm --library-id <id>`。`tag ls` 支持服务端 `--keyword`、`--dimension`、`--usage content|file_label`、`--presets-only`、`--ids`、`--node-id`、`--enabled` 和 `--limit/--cursor`，每次只取一页。创建预设示例为 `of tag create --library-id 3 --name 红色 --color '#DE413B' --usage file_label --preset-key red --dry-run`。写操作支持 `--dry-run`。`update` 只发送显式字段，空说明可用 `--description ''` 清除，停用可用 `--enabled 0`。所有命令支持 `--json`，完整参数见 `of help tag <action>`。
 
 节点标签使用 `of fs tags/tags-update`，读取时可指定 `--usage`。`of tag badges --library-id 3 --node-ids 12,15 --json` 批量返回文件标签色点，每个节点的色点按最近绑定顺序排列。`of lib get --library-id 3 --json` 读取资料库摘要。
@@ -10,7 +14,7 @@
 
 `of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json` 对明确旧值快照批量改名；文件为 items 数组。提交不明时使用 `of fs rename-status --library-id 3 --operation-id <uuid> --json` 查询持久回执，不能把 not_found 当作无在途操作。详见 [条件批量改名](../../docs/architecture/node-conditional-rename.md)。
 
-`of fs tags` / `of fs tags-update` 提供节点正式标签查询和原子增删；后者支持 `--add-tag-ids`、`--remove-tag-ids`、`--dry-run`，两者都要求 `--library-id`、`--node-id`，支持 `--json`。见 [节点标签增量契约](../../docs/architecture/node-tag-delta.md)。
+`of tag ls` 可用 `--node-id` 或 `--path` 查看一个文件或目录的标签名称和属性。`of fs tags` 查询直接绑定的 ID，`of fs tags-update` 按 ID 增删绑定并支持 `--dry-run`。这两个命令要求 `--library-id`，并在 `--node-id` 和 `--path` 中选一项。路径采用库中显示的完整文件名。见[节点标签增量契约](../../docs/architecture/node-tag-delta.md)。
 
 只读资料库目录查询使用 `of fs browse`，支持 `--mode root|children|search|node`、`--node-id`、`--parent-id`、`--ancestor-id`、`--keyword`、`--node-type`、`--tag-ids`、`--tag-match-mode`、`--include-covers`、`--limit`、`--cursor`、`--base-url` 和 `--json`。必须传 `--library-id`；详情见 [元数据查询契约](../../docs/architecture/node-metadata-query.md)。不修改原 `fs ls/search` 行为。
 

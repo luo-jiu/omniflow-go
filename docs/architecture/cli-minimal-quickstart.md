@@ -21,9 +21,19 @@ of tag badges --library-id 3 --node-ids 12,15 --json
 
 `tag badges` 按最近绑定的顺序返回色点。单个节点可用 `of fs tags --library-id 3 --node-id 12 --usage content --json` 单独查看内容标签。
 
+CLI 对资料库的修改会同步到已打开的目录树。排查刷新问题时，用 `of lib tree-revision --library-id 3 --json` 分别查看目录和标签版本。脚本只需比较前后两个版本字符串是否相同。
+
 批量改名：`of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json`；回执核对：`of fs rename-status --library-id 3 --operation-id <uuid> --json`。proposal.json 保存完整旧值和新主体名的 items 数组；详见 [条件批量改名契约](node-conditional-rename.md)。
 
-节点标签：`of fs tags --library-id 3 --node-id 9 --json`；增删预演：`of fs tags-update --library-id 3 --node-id 9 --add-tag-ids 2 --remove-tag-ids 4 --dry-run --json`。见 [节点标签增量契约](node-tag-delta.md)。
+给定一个文件或目录，先用 `tag ls` 查看直接绑定的名称、颜色和 ID，再用 `fs tags-update` 增删。按标签反查文件时，`ALL` 要求同时具备指定标签，`ANY` 匹配其中任一个。下例的 ID 来自 Win 测试库。
+
+```bash
+of tag ls --library-id 3 --path '/测试/目录树缩进/01 浅分支/浅层对照.md' --usage file_label --json
+of fs tags-update --library-id 3 --path '/测试/测试说明.md' --add-tag-ids 6 --dry-run --json
+of fs browse --library-id 3 --mode search --tag-ids 6,14 --tag-match-mode ALL --json
+```
+
+查询或修改绑定支持 `--node-id` 或 `--path`。查看侧栏快捷色点时，前七项的排列属于桌面端本机偏好。命令行的 `tag update --sort-order` 修改库标签定义上的排序字段。见[节点标签增量契约](node-tag-delta.md)。
 
 ## 分页浏览与搜索元数据
 
@@ -136,7 +146,16 @@ CLI 会把登录会话写到：
 - `OMNIFLOW_USERNAME`
 - `OMNIFLOW_TOKEN`
 
-## 文本内容保存补充
+## 读取与保存库内文本
+
+按资料库内的逻辑路径读取 Markdown，或按节点 ID 取得 JSON。
+
+```bash
+of fs read --library-id 3 --path '/文档/说明.md'
+of fs read --library-id 3 --node-id 9 --json
+```
+
+默认输出原文，可用 shell 重定向保存。每个文件最多 8 MiB，使用 UTF-8 编码。既有资料库权限与对象存储可用性同样适用于读取。
 
 内部复制：`of fs cp --library-id 3 --node-id 9 --parent-id 10 --name copy.txt --dry-run --json`。目录加 `--recursive`，重名可选 `--conflict-policy auto_rename`；只支持同库显式 ID，详见 [复制契约](node-copy-contract.md)。
 

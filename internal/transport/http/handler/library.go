@@ -81,6 +81,25 @@ func (h *LibraryHandler) Get(ctx *gin.Context) {
 	Success(ctx, result)
 }
 
+// TreeRevision 查询当前资料库的目录与标签版本。
+func (h *LibraryHandler) TreeRevision(ctx *gin.Context) {
+	ctx.Header("Cache-Control", "no-store")
+	var uri libraryIDURI
+	if !BindURI(ctx, &uri) {
+		return
+	}
+	if h.libraryUseCase == nil {
+		InternalError(ctx, "library service not configured")
+		return
+	}
+	result, err := h.libraryUseCase.TreeRevision(ctx.Request.Context(), actorFromContext(ctx), uri.ID)
+	if err != nil {
+		HandleUseCaseError(ctx, err)
+		return
+	}
+	Success(ctx, result)
+}
+
 // Create 创建资料库。
 func (h *LibraryHandler) Create(ctx *gin.Context) {
 	dryRun, ok := QueryBool(ctx, false, "dryRun", "dry_run")

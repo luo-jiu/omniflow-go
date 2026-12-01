@@ -30,9 +30,10 @@ usecase 开启事务并要求事务管理器。repository 锁节点 `FOR UPDATE`
 
 ```bash
 of fs tags --library-id 3 --node-id 9 --json
+of tag ls --library-id 3 --path '/测试/测试说明.md' --usage file_label --json
 of fs tags-update --library-id 3 --node-id 9 --add-tag-ids 2,3 --remove-tag-ids 4 --dry-run --json
 ```
 
-沿用 node-id/library-id；不新增隐式 path 模式。标签定义 CLI 与分页见 `of tag --help`。
+`fs tags`、`fs tags-update` 接受节点 ID 或库内文件、目录的完整显示路径，两者互斥。查询名称和属性可用 `tag ls --path` 或 `tag ls --node-id`，按 `hasMore` 续页。路径不存在或有歧义时命令会报错。批量色点查询只返回有可显示文件标签的节点。空数组和不存在的节点可用 `fs tags` 分辨。
 
 专项覆盖库边界、读写权限、启停/删除状态、事务提交与 dry-run 回滚、未知关系保留、metadata 大整数与旧文本清理、旧全量快照不覆盖标签。sqlmock 不等于真实数据库并发或规模验收；后者必须使用非第一个资料库。

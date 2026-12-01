@@ -1,12 +1,14 @@
 # CLI 开发计划与进度台账
 
+`lib tree-revision` 可以查看指定资料库的目录和标签变更版本，方便核对 CLI 写入后桌面端的刷新。
+
 `fs browse --include-covers --json` 可查看内置目录的有序 `coverNodeIds`。见 [节点元数据查询契约](../architecture/node-metadata-query.md)。
 
 2026-10-02：新增 `of tag ls/create/update/rm`，要求显式资料库；词表搜索为服务端游标分页，更新只发送用户提供的字段，写命令透传 dry-run，节点增删继续复用 `of fs tags-update`。参数与请求契约覆盖分页、局部更新、禁用值、错误参数及无自动重试。
 
 新增 `fs rename-batch` / `fs rename-status`，支持 1～50 个同库普通文件的条件原子改名、dry-run 和持久回执查询，见 [条件批量改名](../architecture/node-conditional-rename.md)。
 
-新增 `fs tags` / `fs tags-update`，支持正式节点标签查询、原子增删及 dry-run，见 [节点标签增量契约](../architecture/node-tag-delta.md)。
+`fs tags`、`fs tags-update` 和 `tag ls` 可按节点 ID 或库内完整显示路径操作文件与目录。分别用于查询绑定、原子增删及查看标签属性。见[节点标签增量契约](../architecture/node-tag-delta.md)。
 
 `tag ls/create` 支持文件标签用途和七色预设，`tag badges` 批量读取节点色点，`fs tags --usage` 按用途读节点标签，`lib get` 按 ID 读取资料库摘要。详见 [资料库标签契约](../architecture/library-tags.md)。
 
@@ -45,7 +47,7 @@
 | `health` | 健康检查 |
 | `auth` | login/status/whoami/logout，login 支持通过 `--password-stdin` 从标准输入读取密码 |
 | `lib` | 资料库列表 |
-| `fs` | mkdir/write/rename/configure/mv/rm/ls/search/browse/archive/recycle/path resolve（write 保存既有文本节点，支持版本条件和 dry-run；browse 提供只读元数据分页） |
+| `fs` | mkdir/read/write/rename/configure/mv/rm/ls/search/browse/archive/recycle/path resolve。read 按资料库路径或节点 ID 输出 UTF-8 原文，write 支持版本条件和 dry-run，browse 提供只读元数据分页。 |
 | `browser-map` | ls/resolve/create/update/rm |
 | `browser-bookmark` | tree/match/import/create/update/move/rm |
 | `config` | show |

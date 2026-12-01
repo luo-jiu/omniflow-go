@@ -15,6 +15,8 @@ func (a *App) buildTagCommands() *command {
 		usage := "of tag " + action + " --library-id <id>"
 		switch action {
 		case "ls":
+			usage += " [--node-id <id>|--path </目录/文件>]"
+			flags = append(flags, "--path <path> direct file or folder tags by display path (exclusive with --node-id)")
 			flags = append(flags, "--keyword <text> literal name search", "--dimension <text> optional category", "--limit <n> page size, 1..100", "--cursor <value> nextCursor from previous page", "--ids <ids> at most 100 comma-separated IDs", "--node-id <id> direct node tags", "--enabled <0|1> optional status filter")
 			flags = append(flags, "--usage <content|file_label> filter by usage", "--presets-only list materialized file label presets")
 		case "badges":
@@ -34,7 +36,8 @@ func (a *App) buildTagCommands() *command {
 		}
 		group.Children[action] = &command{Name: action, Summary: map[string]string{"ls": "搜索一页标签", "badges": "批量读取节点文件标签", "create": "创建库标签", "update": "修改指定标签字段", "rm": "删除库标签"}[action], Usage: usage + " [flags]", Flags: flags, Run: func(args []string) error { return a.runTag(args, action) }}
 	}
-	group.Children["ls"].Examples = []string{"of tag ls --library-id 3 --keyword 日语 --limit 20 --json"}
+	group.Children["ls"].Examples = []string{"of tag ls --library-id 3 --keyword 日语 --limit 20 --json",
+		"of tag ls --library-id 3 --path '/测试/测试说明.md' --usage file_label --json"}
 	group.Children["create"].Examples = []string{"of tag create --library-id 3 --name 日语 --dimension language --dry-run --json"}
 	group.Children["update"].Examples = []string{"of tag update --library-id 3 --id 12 --enabled 0 --dry-run --json"}
 	group.Children["badges"].Examples = []string{"of tag badges --library-id 3 --node-ids 12,15 --json"}
@@ -45,7 +48,7 @@ func (a *App) runTag(args []string, action string) error {
 	fs := a.newFlagSet("tag " + action)
 	var libraryID, tagID, nodeID uint64
 	var baseURL, name, dimension, color, textColor, description, keyword, cursor, ids, enabled string
-	var usage, presetKey, nodeIDs string
+	var usage, presetKey, nodeIDs, nodePath string
 	var limit, sortOrder int
 	var dryRun, jsonOut, presetsOnly bool
 	fs.Uint64Var(&libraryID, "library-id", 0, "required library id")
@@ -58,6 +61,7 @@ func (a *App) runTag(args []string, action string) error {
 		fs.StringVar(&ids, "ids", "", "comma-separated IDs")
 		fs.StringVar(&enabled, "enabled", "", "0 or 1")
 		fs.Uint64Var(&nodeID, "node-id", 0, "direct node tags")
+		fs.StringVar(&nodePath, "path", "", "direct tags on a file or folder at this path")
 		fs.IntVar(&limit, "limit", 50, "page size")
 		fs.StringVar(&usage, "usage", "", "content or file_label")
 		fs.BoolVar(&presetsOnly, "presets-only", false, "list file label presets")
@@ -123,8 +127,10 @@ func (a *App) runTag(args []string, action string) error {
 				return errors.New("--ids must not be empty")
 			}
 		}
-		if provided["node-id"] && nodeID == 0 {
-			return errors.New("--node-id must be positive")
+		if provided["node-id"] || provided["path"] {
+			if err := validateNodeSelector(fs, nodeID, nodePath); err != nil {
+				return err
+			}
 		}
 	}
 	input := LibraryTagMutation{LibraryID: libraryID}
@@ -169,7 +175,14 @@ func (a *App) runTag(args []string, action string) error {
 	var out map[string]any
 	switch action {
 	case "ls":
-		out, err = client.ListLibraryTags(context.Background(), LibraryTagQuery{
+		ctx := context.Background()
+		if provided["path"] {
+			nodeID, err = client.resolveNodeDisplayPath(ctx, libraryID, nodePath, "")
+			if err != nil {
+				return err
+			}
+		}
+		out, err = client.ListLibraryTags(ctx, LibraryTagQuery{
 			LibraryID: libraryID, NodeID: nodeID, Keyword: keyword, Dimension: dimension, Usage: usage,
 			PresetsOnly: presetsOnly, Cursor: cursor, IDs: ids, Enabled: enabled, Limit: limit,
 		})
