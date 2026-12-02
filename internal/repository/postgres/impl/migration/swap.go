@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"fmt"
+	"gorm.io/gorm/clause"
 
 	pgmodel "omniflow-go/internal/repository/postgres/model"
 )
@@ -28,6 +30,10 @@ func (r *MigrationRepository) SwapStorageObject(
 ) (int64, error) {
 	db := r.dbWithContext(ctx)
 
+	var source pgmodel.StorageObject
+	if err := db.Select("id").Where("id = ? AND library_id = ?", in.OldStorageObjectID, in.LibraryID).Clauses(clause.Locking{Strength: "UPDATE"}).First(&source).Error; err != nil {
+		return 0, mapDBError(err)
+	}
 	newRow := &pgmodel.StorageObject{
 		LibraryID:     in.LibraryID,
 		Provider:      in.TargetProvider,
@@ -50,16 +56,20 @@ func (r *MigrationRepository) SwapStorageObject(
 
 	// 切引用：所有指向旧 storage_object 的 node_files 一起切到新 id。
 	// 即便有多个 node 共享同一物理对象，也保证一次性原子切换。
-	if err := db.
+	swapped := db.
 		Model(&pgmodel.NodeFile{}).
 		Where("library_id = ? AND storage_object_id = ?", in.LibraryID, in.OldStorageObjectID).
-		Update("storage_object_id", newRow.ID).Error; err != nil {
-		return 0, mapDBError(err)
+		Update("storage_object_id", newRow.ID)
+	if swapped.Error != nil {
+		return 0, mapDBError(swapped.Error)
+	}
+	if swapped.RowsAffected == 0 {
+		return 0, fmt.Errorf("迁移源对象已无本库文件引用")
 	}
 
 	// 软删旧 storage_object。GORM 的 DeletedAt 字段会触发 soft delete。
 	if err := db.
-		Where("id = ?", in.OldStorageObjectID).
+		Where("id = ? AND library_id = ?", in.OldStorageObjectID, in.LibraryID).
 		Delete(&pgmodel.StorageObject{}).Error; err != nil {
 		return 0, mapDBError(err)
 	}

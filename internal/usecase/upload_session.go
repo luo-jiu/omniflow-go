@@ -142,7 +142,7 @@ func NewUploadSessionUseCaseWithJanitor(
 
 // Init 创建会话：权限校验 → 解析 contentType / provider → 生成 storageKey → 模式分流 → 落库。
 func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCommand) (InitUploadSessionResult, error) {
-	if u.repo == nil {
+	if u.repo == nil || u.tx == nil {
 		return InitUploadSessionResult{}, fmt.Errorf("%w: upload session repository not configured", ErrInvalidArgument)
 	}
 	if u.registry == nil {
@@ -189,7 +189,7 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 	expiresAt := now.Add(u.sessionTTL())
 	sessionID := uuid.NewString()
 
-	_, err = u.repo.Create(ctx, uploadsessionpg.CreateInput{
+	input := uploadsessionpg.CreateInput{
 		ID:              sessionID,
 		LibraryID:       cmd.LibraryID,
 		ParentID:        cmd.ParentID,
@@ -204,11 +204,19 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 		MinioUploadID:   minioUploadID,
 		PartSize:        partSize,
 		ExpiresAt:       expiresAt,
+	}
+	err = u.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		_, createErr := u.repo.Create(txCtx, input)
+		return createErr
 	})
+
 	if err != nil {
 		// 落库失败要回滚 MinIO multipart，避免悬挂会话。
 		if mode == domainsession.ModeMultipart {
 			_ = store.AbortMultipartUpload(context.Background(), storageKey, minioUploadID)
+		}
+		if errors.Is(err, repository.ErrNotFound) {
+			return InitUploadSessionResult{}, ErrNotFound
 		}
 		return InitUploadSessionResult{}, fmt.Errorf("create upload session: %w", err)
 	}

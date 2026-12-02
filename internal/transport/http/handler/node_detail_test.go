@@ -34,3 +34,24 @@ func TestNodeDetailResponseIncludesTimestamps(t *testing.T) {
 		t.Fatalf("updatedAt = %v, want %s", decoded["updatedAt"], updatedAt.Format(time.RFC3339))
 	}
 }
+
+func TestNodeDetailResponseFileSize(t *testing.T) {
+	for _, tc := range []struct {
+		size  int64
+		known bool
+	}{{0, true}, {42, true}, {0, false}, {-1, false}} {
+		data, err := json.Marshal(newNodeDetailResponse(domainnode.Node{Type: domainnode.TypeFile, FileSize: tc.size, FileSizeKnown: tc.known}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct {
+			FileSize *int64 `json:"fileSize"`
+		}
+		if err = json.Unmarshal(data, &out); err != nil {
+			t.Fatal(err)
+		}
+		if tc.known != (out.FileSize != nil) || out.FileSize != nil && *out.FileSize != tc.size {
+			t.Fatal(string(data))
+		}
+	}
+}

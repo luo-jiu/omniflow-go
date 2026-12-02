@@ -6,9 +6,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	domainnode "omniflow-go/internal/domain/node"
 )
 
 func (a *App) runFSMkdir(args []string) error {
@@ -273,21 +276,23 @@ func (a *App) runFSMove(args []string) error {
 	fs := a.newFlagSet("fs mv")
 
 	var (
-		baseURL       string
-		libraryID     uint64
-		nodeID        uint64
-		nodePath      string
-		newParentID   uint64
-		newParentPath string
-		beforeNodeID  uint64
-		name          string
-		dryRun        bool
-		jsonOut       bool
+		baseURL         string
+		libraryID       uint64
+		targetLibraryID uint64
+		nodeID          uint64
+		nodePath        string
+		newParentID     uint64
+		newParentPath   string
+		beforeNodeID    uint64
+		name            string
+		dryRun          bool
+		jsonOut         bool
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.Uint64Var(&nodeID, "node-id", 0, "target node id (required)")
 	fs.StringVar(&nodePath, "node-path", "", "target node path from root, e.g. /docs/a.txt")
+	fs.Uint64Var(&targetLibraryID, "target-library-id", 0, "destination library id (defaults to source)")
 	fs.Uint64Var(&newParentID, "new-parent-id", 0, "target parent node id (required)")
 	fs.StringVar(&newParentPath, "new-parent-path", "", "target parent path from root, e.g. /docs")
 	fs.Uint64Var(&beforeNodeID, "before-node-id", 0, "optional sibling node id to place before")
@@ -304,6 +309,19 @@ func (a *App) runFSMove(args []string) error {
 		return errors.New("`--library-id` is required")
 	}
 
+	requestedTargetLibraryID := targetLibraryID
+	targetSpecified := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "target-library-id" {
+			targetSpecified = true
+		}
+	})
+	if targetLibraryID == 0 {
+		if targetSpecified {
+			return errors.New("--target-library-id must be positive")
+		}
+		targetLibraryID = libraryID
+	}
 	nodePath = strings.TrimSpace(nodePath)
 	if nodeID > 0 && nodePath != "" {
 		return errors.New("`--node-id` and `--node-path` cannot be used together")
@@ -334,7 +352,7 @@ func (a *App) runFSMove(args []string) error {
 	}
 
 	if newParentPath != "" {
-		_, parentNode, err := resolveNodeByPath(context.Background(), client, libraryID, newParentPath)
+		_, parentNode, err := resolveNodeByPath(context.Background(), client, targetLibraryID, newParentPath)
 		if err != nil {
 			return err
 		}
@@ -344,27 +362,37 @@ func (a *App) runFSMove(args []string) error {
 		newParentID = parentNode.ID
 	}
 
-	if err := client.MoveNodesBatch(context.Background(), MoveNodesBatchRequest{
-		NewParentID:  newParentID,
-		BeforeNodeID: beforeNodeID,
-		LibraryID:    libraryID,
+	moved, err := client.MoveNodesBatch(context.Background(), MoveNodesBatchRequest{
+		TargetLibraryID: requestedTargetLibraryID,
+		NewParentID:     newParentID,
+		BeforeNodeID:    beforeNodeID,
+		LibraryID:       libraryID,
 		Items: []MoveNodeBatchItemRequest{
 			{
 				NodeID: nodeID,
 				Name:   strings.TrimSpace(name),
 			},
 		},
-	}, dryRun); err != nil {
+	}, dryRun)
+	if err != nil {
 		return err
 	}
 
+	if targetLibraryID != libraryID && (moved.MovedCount != 1 || len(moved.MovedNodeIDs) != 1 || moved.MovedNodeIDs[0] != nodeID || !slices.Contains(moved.TransferredNodeIDs, nodeID)) {
+		return errors.New("移动回执无法确认，请检查源目录和目标目录")
+	}
 	result := map[string]any{
-		"dryRun":       dryRun,
-		"ok":           true,
-		"nodeId":       nodeID,
-		"libraryId":    libraryID,
-		"newParentId":  newParentID,
-		"beforeNodeId": beforeNodeID,
+		"movedCount": moved.MovedCount, "movedNodeIds": moved.MovedNodeIDs, "affectedParentIds": moved.AffectedParentIDs,
+		"dryRun":          dryRun,
+		"ok":              true,
+		"targetLibraryId": targetLibraryID,
+		"nodeId":          nodeID,
+		"libraryId":       libraryID,
+		"newParentId":     newParentID,
+		"beforeNodeId":    beforeNodeID,
+	}
+	if targetLibraryID != libraryID {
+		result["transferredNodeIds"] = moved.TransferredNodeIDs
 	}
 	if strings.TrimSpace(name) != "" {
 		result["name"] = strings.TrimSpace(name)
@@ -831,7 +859,7 @@ func (a *App) runFSPathResolve(args []string) error {
 func findChildNodeByName(children []Node, name string) (Node, error) {
 	var matched []Node
 	for _, child := range children {
-		if child.Name == name {
+		if child.Name == name || domainnode.WithDisplayExtension(child.Name, child.Ext, domainnode.Type(child.Type)) == name {
 			matched = append(matched, child)
 		}
 	}

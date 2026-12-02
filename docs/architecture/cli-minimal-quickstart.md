@@ -83,7 +83,7 @@ GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
 of fs rename --node-id <id> --name <new_name> --ext png --dry-run
 ./bin/of help fs configure --examples
 ./bin/of fs configure --node-id <id> [--library-id <id>] [--expected-updated-at <timestamp>] [--require-directory] [--built-in-type <type>] [--archive-mode <0|1>] [--view-meta <json>] [--dry-run] [--json]
-./bin/of fs mv --library-id <id> (--node-id <id>|--node-path </a/b>) (--new-parent-id <id>|--new-parent-path </a/b>) [--before-node-id <id>] [--name <new_name>]
+./bin/of fs mv --library-id <id> (--node-id <id>|--node-path </a/b>) [--target-library-id <id>] (--new-parent-id <id>|--new-parent-path </a/b>) [--before-node-id <id>] [--name <new_name>]
 ./bin/of fs rm --library-id <id> (--node-id <id>|--path </a/b>)
 ./bin/of fs ls --library-id <id> --node-id <id>
 ./bin/of fs search --library-id <id> --keyword <kw> --limit 20
@@ -108,10 +108,11 @@ of fs rename --node-id <id> --name <new_name> --ext png --dry-run
 ./bin/of browser-bookmark rm --id <id> [--dry-run] [--json]
 ./bin/of upload file --library-id <id> --file <path> [--parent-id <id>] [--storage-provider <id>] [--conflict-policy <error|auto_rename|replace>] [--content-type <type>] [--json]
 ./bin/of storage migrate --library-id <id> --node-id <id> --target-provider <alias> [--dry-run] [--json]
-./bin/of storage distribution --library-id <id> --node-id <id> [--json]
+./bin/of storage distribution --library-id <id> --node-id <id> [--group-by provider|bucket] [--json]
 ./bin/of storage migration ls [--library-id <id>] [--status running,pending] [--limit <n>] [--json]
 ./bin/of storage migration status --task-id <id> [--items] [--json]
 ./bin/of storage migration cancel --task-id <id> [--dry-run] [--json]
+./bin/of resource-monitor overview --library-id <id> [--json]
 ./bin/of resource-monitor sample [--library-id <id>] [--dry-run] [--json]
 ```
 
@@ -157,6 +158,19 @@ of fs read --library-id 3 --node-id 9 --json
 
 默认输出原文，可用 shell 重定向保存。每个文件最多 8 MiB，使用 UTF-8 编码。既有资料库权限与对象存储可用性同样适用于读取。
 
-内部复制：`of fs cp --library-id 3 --node-id 9 --parent-id 10 --name copy.txt --dry-run --json`。目录加 `--recursive`，重名可选 `--conflict-policy auto_rename`；只支持同库显式 ID，详见 [复制契约](node-copy-contract.md)。
+`of fs path resolve --library-id 3 --path '/文档/说明.md' --json` 可以查看节点 ID。它与 `fs mv`、`fs rm` 的路径参数也兼容旧的文件主体名。每段路径必须唯一，例如目录中同时有 `说明.txt` 和 `说明.md` 时，输入 `说明` 会报告歧义。如果输入恰好是一个节点的显示名和另一个节点的主体名，也会报告歧义，此时可用 `fs ls` 核对后按节点 ID 操作。
+
+移动时可用 `--target-library-id` 指定目标库，目标路径按该库解析。通过 `--dry-run --json` 可核对将迁出的全部节点 ID。见[跨仓库移动](node-cross-library-move.md)。
+
+复制时，`--library-id` 指定源库。源节点和目标目录可以分别按 ID 或库内路径选择。跨库时加 `--target-library-id`，目标路径 `/` 表示该库根目录。
+
+```bash
+of fs cp --library-id 3 --node-id 9 --parent-id 10 --name copy.txt --dry-run --json
+of fs cp --library-id 3 --node-path '/文档/说明.md' --target-library-id 4 --parent-path '/收件箱' --dry-run --json
+```
+
+去掉 `--dry-run` 执行复制。复制目录加 `--recursive`，同名时可选 `--conflict-policy auto_rename`。普通 CLI 登录会话访问受保护库时会收到 HTTP 423。详见[复制契约](node-copy-contract.md)。
+
+耗时复制加 `--async` 返回操作 ID。传输中心只显示慢任务和失败任务，CLI 可用 `of fs copy-tasks --visible-only --json` 查看同一列表，或用 `--operation-id <uuid>` 核对单项。要安全重放，请在 `fs cp` 上使用原操作 ID 和相同参数。
 
 `of fs write --library-id 3 --node-id 9 --file ./notes.txt --dry-run --json` 验证已有文件的文本保存，去掉 `--dry-run` 执行。可选 `--expected-storage-key` 提供版本条件；详见 [条件写入契约](conditional-file-write.md)。

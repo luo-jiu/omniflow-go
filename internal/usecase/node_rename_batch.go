@@ -81,7 +81,7 @@ func validRenameBase(name string) bool {
 	return strings.IndexFunc(name, unicode.IsControl) == -1
 }
 
-func renameActorID(principal actor.Actor) (string, error) {
+func mutationActorID(principal actor.Actor) (string, error) {
 	if principal.ID == "" || principal.Kind == "" || principal.Kind == actor.KindAnonymous {
 		return "", ErrUnauthorized
 	}
@@ -94,7 +94,7 @@ func (u *NodeUseCase) RenameBatch(ctx context.Context, cmd RenameBatchCommand) (
 	if err != nil {
 		return domainnode.RenameBatchResult{}, err
 	}
-	actorID, err := renameActorID(cmd.Actor)
+	actorID, err := mutationActorID(cmd.Actor)
 	if err != nil {
 		return domainnode.RenameBatchResult{}, err
 	}
@@ -249,7 +249,7 @@ func (u *NodeUseCase) RenameBatchStatus(ctx context.Context, principal actor.Act
 	if err := validRenameOperation(libraryID, operationID); err != nil {
 		return domainnode.RenameBatchStatus{}, err
 	}
-	actorID, err := renameActorID(principal)
+	actorID, err := mutationActorID(principal)
 	if err != nil {
 		return domainnode.RenameBatchStatus{}, err
 	}

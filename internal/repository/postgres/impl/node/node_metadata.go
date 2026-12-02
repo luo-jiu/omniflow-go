@@ -29,10 +29,7 @@ func (r *NodeRepository) ReadMetadataNode(ctx context.Context, nodeID, libraryID
 }
 
 func metadataEntry(node domainnode.Node, path string) domainnode.MetadataEntry {
-	if node.Type == domainnode.TypeFile && node.Ext != "" && path != "" &&
-		!strings.HasSuffix(strings.ToLower(node.Name), "."+strings.ToLower(node.Ext)) {
-		path += "." + node.Ext
-	}
+	path = domainnode.WithDisplayExtension(path, node.Ext, node.Type)
 	entry := domainnode.MetadataEntry{ID: node.ID, LibraryID: node.LibraryID, ParentID: node.ParentID,
 		Name: node.Name, Type: node.Type, Path: path, Ext: node.Ext, MIMEType: node.MIMEType,
 		FileSize: node.FileSize, StorageProvider: node.StorageProvider, StorageProviderLabel: node.StorageProviderLabel,

@@ -21,10 +21,14 @@ import (
 const maxCopyNodes = 1000
 const maxCopyBytes int64 = 1 << 30
 
-// CopyNodeCommand 在同一资料库创建独立副本，Name 是完整文件名。
+// NodeCopyTimeout 限制同步复制耗时，包括授权检查与对象传输。
+const NodeCopyTimeout = 2 * time.Minute
+
+// CopyNodeCommand 将独立副本创建在目标库的 ParentID 下，目标库省略时沿用源库。
 type CopyNodeCommand struct {
 	Actor                       actor.Actor
 	NodeID, LibraryID, ParentID uint64
+	TargetLibraryID             uint64
 	Name                        string
 	Recursive                   bool
 	ConflictPolicy              NodeNameConflictPolicy
@@ -47,6 +51,10 @@ type nodeCopyItem struct {
 
 // Copy 复制节点及文件对象，不共享源文件的可变存储对象。
 func (u *NodeUseCase) Copy(ctx context.Context, cmd CopyNodeCommand) (CopyNodeResult, error) {
+	return u.copyNode(ctx, cmd, nil)
+}
+
+func (u *NodeUseCase) copyNode(ctx context.Context, cmd CopyNodeCommand, track *copyTaskTracker) (CopyNodeResult, error) {
 	if cmd.NodeID == 0 || cmd.LibraryID == 0 || cmd.ParentID == 0 {
 		return CopyNodeResult{}, fmt.Errorf("%w: nodeId, libraryId and parentId are required", ErrInvalidArgument)
 	}
@@ -59,18 +67,36 @@ func (u *NodeUseCase) Copy(ctx context.Context, cmd CopyNodeCommand) (CopyNodeRe
 	if u.tx == nil {
 		return CopyNodeResult{}, fmt.Errorf("%w: copy requires transaction manager", ErrInvalidArgument)
 	}
-	if err := u.AuthorizeMutation(ctx, cmd.Actor, cmd.LibraryID); err != nil {
+	if cmd.TargetLibraryID == 0 {
+		cmd.TargetLibraryID = cmd.LibraryID
+	}
+	ctx, cancel := context.WithTimeout(ctx, NodeCopyTimeout)
+	defer cancel()
+	if err := u.authorizeNodeCopy(ctx, cmd); err != nil {
 		return CopyNodeResult{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
 	var result CopyNodeResult
 	var uploaded []nodeCopyItem
 	callbackComplete := false
 	err := u.withinMutationTx(ctx, cmd.DryRun, func(txCtx context.Context) error {
+		if cmd.LibraryID != cmd.TargetLibraryID || track != nil {
+			// 防止复制期间软删除任一资料库，或在授权检查与提交之间更换库锁。
+			if err := u.nodes.LockLibrariesForCopy(txCtx, cmd.LibraryID, cmd.TargetLibraryID); err != nil {
+				if errors.Is(err, repository.ErrNotFound) {
+					return ErrNotFound
+				}
+				return err
+			}
+			if err := u.authorizeNodeCopy(txCtx, cmd); err != nil {
+				return err
+			}
+		}
 		items, err := u.planNodeCopy(txCtx, cmd)
 		if err != nil {
 			return err
+		}
+		if track != nil {
+			track.planned(items)
 		}
 		// 先用真实创建链路验证所有节点，再复制对象；任何失败均回滚整棵子树。
 		ids := map[uint64]uint64{items[0].node.ParentID: cmd.ParentID}
@@ -86,7 +112,7 @@ func (u *NodeUseCase) Copy(ctx context.Context, cmd CopyNodeCommand) (CopyNodeRe
 				policy = cmd.ConflictPolicy
 			}
 			created, err := u.createInExistingTransaction(txCtx, CreateNodeCommand{
-				Actor: cmd.Actor, LibraryID: cmd.LibraryID, ParentID: parentID,
+				Actor: cmd.Actor, LibraryID: cmd.TargetLibraryID, ParentID: parentID,
 				Name: n.Name, Ext: n.Ext, Type: n.Type, MIMEType: n.MIMEType, FileSize: n.FileSize,
 				StorageKey: item.key, StorageProvider: n.StorageProvider, StorageBucket: n.StorageBucket,
 				ConflictPolicy: policy, DryRun: cmd.DryRun,
@@ -106,9 +132,21 @@ func (u *NodeUseCase) Copy(ctx context.Context, cmd CopyNodeCommand) (CopyNodeRe
 				}
 				// Upload 失败也可能留下对象，提前登记清理目标。
 				uploaded = append(uploaded, item)
-				if err := copyNodeObject(txCtx, item); err != nil {
+				if err := copyNodeObject(txCtx, item, track); err != nil {
 					return err
 				}
+				if track != nil {
+					track.task.CompletedFiles++
+					track.flush()
+				}
+			}
+		}
+		if track != nil {
+			if err := u.authorizeNodeCopy(txCtx, cmd); err != nil {
+				return err
+			}
+			if err := track.complete(txCtx, result); err != nil {
+				return err
 			}
 		}
 		callbackComplete = true
@@ -116,7 +154,11 @@ func (u *NodeUseCase) Copy(ctx context.Context, cmd CopyNodeCommand) (CopyNodeRe
 	})
 	if err != nil {
 		if callbackComplete && !cmd.DryRun {
-			slog.ErrorContext(ctx, "node.copy.commit_unknown", "node_id", result.Node.ID, "library_id", cmd.LibraryID)
+			if track != nil {
+				track.uncertainObjects = uploaded
+			}
+			slog.ErrorContext(ctx, "node.copy.commit_unknown", "node_id", result.Node.ID,
+				"library_id", cmd.LibraryID, "target_library_id", cmd.TargetLibraryID)
 			return CopyNodeResult{}, fmt.Errorf("copy commit outcome unknown; inspect destination before retrying (nodeId=%d): %w", result.Node.ID, err)
 		}
 		cleanupNodeCopies(ctx, uploaded)
@@ -128,10 +170,21 @@ func (u *NodeUseCase) Copy(ctx context.Context, cmd CopyNodeCommand) (CopyNodeRe
 	}
 	_ = u.writeAudit(ctx, cmd.Actor, "node.copy", true, map[string]any{
 		"node_id": cmd.NodeID, "copied_node_id": result.Node.ID, "library_id": cmd.LibraryID,
-		"parent_id": cmd.ParentID, "copied_count": result.CopiedCount, "dry_run": cmd.DryRun, "mode": resolveMutationMode(cmd.DryRun),
+		"target_library_id": cmd.TargetLibraryID,
+		"parent_id":         cmd.ParentID, "copied_count": result.CopiedCount, "dry_run": cmd.DryRun, "mode": resolveMutationMode(cmd.DryRun),
 	})
-	slog.InfoContext(ctx, "node.copy.completed", "node_id", cmd.NodeID, "copied_count", result.CopiedCount, "dry_run", cmd.DryRun)
+	slog.InfoContext(ctx, "node.copy.completed", "node_id", cmd.NodeID, "library_id", cmd.LibraryID,
+		"target_library_id", cmd.TargetLibraryID, "copied_count", result.CopiedCount, "dry_run", cmd.DryRun)
 	return result, nil
+}
+
+func (u *NodeUseCase) authorizeNodeCopy(ctx context.Context, cmd CopyNodeCommand) error {
+	if cmd.LibraryID != cmd.TargetLibraryID {
+		if err := u.AuthorizeRead(ctx, cmd.Actor, cmd.LibraryID); err != nil {
+			return err
+		}
+	}
+	return u.AuthorizeMutation(ctx, cmd.Actor, cmd.TargetLibraryID)
 }
 
 func (u *NodeUseCase) planNodeCopy(ctx context.Context, cmd CopyNodeCommand) ([]nodeCopyItem, error) {
@@ -145,23 +198,25 @@ func (u *NodeUseCase) planNodeCopy(ctx context.Context, cmd CopyNodeCommand) ([]
 	if source.Type == domainnode.TypeDirectory && !cmd.Recursive {
 		return nil, fmt.Errorf("%w: directory copy requires recursive=true", ErrInvalidArgument)
 	}
-	parent, err := u.copyNodeView(ctx, cmd.ParentID, cmd.LibraryID)
+	parent, err := u.copyNodeView(ctx, cmd.ParentID, cmd.TargetLibraryID)
 	if err != nil {
 		return nil, err
 	}
 	if parent.Type != domainnode.TypeDirectory {
 		return nil, fmt.Errorf("%w: parent must be a directory", ErrInvalidArgument)
 	}
-	ancestors, err := u.nodes.ListAncestors(ctx, cmd.ParentID, cmd.LibraryID)
-	if err != nil {
-		return nil, err
-	}
-	if cmd.ParentID == cmd.NodeID {
-		return nil, fmt.Errorf("%w: cannot copy into self", ErrInvalidArgument)
-	}
-	for _, n := range ancestors {
-		if n.ID == cmd.NodeID {
-			return nil, fmt.Errorf("%w: cannot copy into descendant", ErrInvalidArgument)
+	if cmd.LibraryID == cmd.TargetLibraryID {
+		ancestors, err := u.nodes.ListAncestors(ctx, cmd.ParentID, cmd.LibraryID)
+		if err != nil {
+			return nil, err
+		}
+		if cmd.ParentID == cmd.NodeID {
+			return nil, fmt.Errorf("%w: cannot copy into self", ErrInvalidArgument)
+		}
+		for _, n := range ancestors {
+			if n.ID == cmd.NodeID {
+				return nil, fmt.Errorf("%w: cannot copy into descendant", ErrInvalidArgument)
+			}
 		}
 	}
 	items := []nodeCopyItem{{node: source}}
@@ -208,7 +263,7 @@ func (u *NodeUseCase) planNodeCopy(ctx context.Context, cmd CopyNodeCommand) ([]
 			}
 			total += info.Size
 			item.store = store
-			item.key = fmt.Sprintf("libraries/%d/%s", cmd.LibraryID, uuid.NewString())
+			item.key = fmt.Sprintf("libraries/%d/%s", cmd.TargetLibraryID, uuid.NewString())
 		} else {
 			return nil, fmt.Errorf("%w: unsupported source node type", ErrInvalidArgument)
 		}
@@ -251,7 +306,7 @@ func (u *NodeUseCase) copyNodeView(ctx context.Context, id, libraryID uint64) (d
 	return n, err
 }
 
-func copyNodeObject(ctx context.Context, item nodeCopyItem) error {
+func copyNodeObject(ctx context.Context, item nodeCopyItem, track *copyTaskTracker) error {
 	r, info, err := item.store.GetObject(ctx, item.node.StorageKey)
 	if err != nil {
 		return err
@@ -261,7 +316,11 @@ func copyNodeObject(ctx context.Context, item nodeCopyItem) error {
 		return fmt.Errorf("%w: source size changed", ErrConflict)
 	}
 	limited := &io.LimitedReader{R: r, N: info.Size}
-	if err := item.store.Upload(ctx, item.key, limited, info.Size, item.node.MIMEType); err != nil {
+	var reader io.Reader = limited
+	if track != nil {
+		reader = io.TeeReader(limited, track)
+	}
+	if err := item.store.Upload(ctx, item.key, reader, info.Size, item.node.MIMEType); err != nil {
 		return err
 	}
 	if limited.N != 0 {

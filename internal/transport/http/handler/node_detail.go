@@ -10,16 +10,21 @@ import (
 
 type nodeDetailResponse struct {
 	domainnode.Node
+	FileSize  *int64    `json:"fileSize,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func newNodeDetailResponse(node domainnode.Node) nodeDetailResponse {
-	return nodeDetailResponse{
+	response := nodeDetailResponse{
 		Node:      node,
 		CreatedAt: node.CreatedAt,
 		UpdatedAt: node.UpdatedAt,
 	}
+	if node.FileSizeKnown {
+		response.FileSize = &node.FileSize
+	}
+	return response
 }
 
 // GetNodeDetail 按节点 ID 查询节点详情。

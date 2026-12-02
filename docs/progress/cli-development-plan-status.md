@@ -36,7 +36,7 @@
 | M2 | 最小可用命令 | 已完成 | health/auth/lib/fs/browser/config 可用 |
 | M3 | CLI 契约加固 | 已完成 | 退出码、参数严格、help、配置恢复已收口 |
 | M4 | 文件系统写操作（含单文件 `rename --ext`） | 已完成 | mkdir/rename/configure/mv/rm/recycle 已支持，mkdir 已补 `--conflict-policy` |
-| M5 | 路径体验层 | 进行中 | 已有 `fs path resolve`，部分写命令支持 path 输入 |
+| M5 | 路径体验层 | 进行中 | `fs path resolve`、`mv`、`rm` 支持带后缀的显示名和唯一主体名，拒绝歧义路径 |
 | M6 | 发布与安装 | 待开始 | version、goreleaser、多平台分发未开始 |
 | M7 | RAG 命令域 | 待开始 | `kb ingest/search/reindex` 未开始 |
 
@@ -52,8 +52,8 @@
 | `browser-bookmark` | tree/match/import/create/update/move/rm |
 | `config` | show |
 | `upload` | file（直传 MinIO，复用前端同一套 7 端点与 complete reconciliation） |
-| `storage` | migrate（入队迁移，含 `--dry-run`）、distribution（按 provider 统计当前节点子树）、migration ls / status / cancel（迁移任务管理） |
-| `resource-monitor` | sample（显式采集资源监测历史样本，含 `--dry-run`） |
+| `storage` | migrate（入队迁移，含 `--dry-run`）、distribution（按 provider 统计独立对象，按 bucket 统计逻辑文件）、migration ls / status / cancel（迁移任务管理） |
+| `resource-monitor` | overview（单库各桶用量、可见文件和当前可达性）；sample（显式采集资源监测历史样本，含 `--dry-run`） |
 
 完整命令示例见 `docs/architecture/cli-minimal-quickstart.md`。
 
@@ -72,7 +72,11 @@
 
 按当前优先级：
 
-1. `fs cp` 已支持同库独立复制、显式递归、冲突策略和 dry-run（当前仅 ID 输入），见 [复制契约](../architecture/node-copy-contract.md)。继续完善路径输入层，评估 `fs put`。
+`fs mv` 支持按源库和目标库的路径或 ID 原子迁移，并返回完整子树回执。见[跨仓库移动](../architecture/node-cross-library-move.md)。
+
+1. `fs cp` 已支持同库和跨库独立复制、源节点与目标目录的 ID 或显示路径、显式递归、冲突策略和 dry-run。后续评估 `fs put`。见[复制契约](../architecture/node-copy-contract.md)。
+
+   `fs cp --async|--operation-id` 与 `fs copy-tasks` 支持进度、回执查询和同一操作重放。
 2. 与后端协作补回收站路径解析能力后，再评估 `recycle --path`。
 3. 设计 `of version` 与发布安装流程。
 4. RAG 命令域开始前，先补对应后端能力和文档契约。

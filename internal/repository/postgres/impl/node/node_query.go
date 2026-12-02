@@ -127,6 +127,34 @@ func (r *NodeRepository) FindViewForCopy(ctx context.Context, nodeID, libraryID 
 	return r.findViewByID(ctx, nodeID, libraryID, true)
 }
 
+// LockLibrariesForCopy 在跨库复制事务中按 ID 顺序共享锁定两个活跃库，与软删除和访问策略更新互斥。
+func (r *NodeRepository) LockLibrariesForCopy(ctx context.Context, sourceID, targetID uint64) error {
+	return r.lockTransferLibraries(ctx, sourceID, targetID, "SHARE")
+}
+
+// LockLibrariesForMove 串行化涉及相同库的跨库转移，并保护两个库的访问策略。
+func (r *NodeRepository) LockLibrariesForMove(ctx context.Context, sourceID, targetID uint64) error {
+	return r.lockTransferLibraries(ctx, sourceID, targetID, "UPDATE")
+}
+
+func (r *NodeRepository) lockTransferLibraries(ctx context.Context, sourceID, targetID uint64, strength string) error {
+	lib := r.query(ctx).Library
+	rows, err := lib.WithContext(ctx).Select(lib.ID).
+		Where(lib.ID.In(toPGInt64(sourceID), toPGInt64(targetID))).
+		Order(lib.ID.Asc()).Clauses(clause.Locking{Strength: strength}).Find()
+	if err != nil {
+		return mapDBError(err)
+	}
+	expected := 2
+	if sourceID == targetID {
+		expected = 1
+	}
+	if len(rows) != expected {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (r *NodeRepository) findViewByID(ctx context.Context, nodeID, libraryID uint64, lock bool) (domainnode.Node, error) {
 	q := r.query(ctx)
 	nodeQuery := q.Node.WithContext(ctx)
@@ -262,6 +290,7 @@ func (r *NodeRepository) loadNodesWithFileMeta(ctx context.Context, libraryID ui
 
 		item.Node.MIMEType = derefString(fileRow.MimeType)
 		item.Node.FileSize = fileRow.FileSize
+		item.Node.FileSizeKnown = fileRow.FileSize >= 0
 		if storage, ok := storageByID[toDomainUint64(fileRow.StorageObjectID)]; ok {
 			item.Node.StorageKey = storage.ObjectKey
 			item.Node.StorageProvider = strings.TrimSpace(storage.Provider)

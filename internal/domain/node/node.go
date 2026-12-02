@@ -29,6 +29,11 @@ type Node struct {
 	ViewMeta             string    `json:"viewMeta,omitempty"`
 	CreatedAt            time.Time `json:"-"`
 	UpdatedAt            time.Time `json:"-"`
+
+	// 存在有效的逻辑文件大小记录。详情据此区分空文件和早期缺失元数据的节点。
+	FileSizeKnown bool `json:"-"`
+	// 详情兼容旧数据时，标明桶名取自当前配置而非已记录的对象位置。
+	StorageBucketInferred bool `json:"storageBucketInferred,omitempty"`
 }
 
 type RecycleItem struct {

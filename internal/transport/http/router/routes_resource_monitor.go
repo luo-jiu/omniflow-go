@@ -7,6 +7,7 @@ import (
 )
 
 func registerResourceMonitorRoutes(api *gin.RouterGroup, h *handler.ResourceMonitorHandler) {
+	api.GET("/libraries/:libraryId/overview", h.LibraryOverview)
 	group := api.Group("/resource-monitor")
 	group.GET("/snapshot", h.Snapshot)
 	group.GET("/distribution", h.Distribution)

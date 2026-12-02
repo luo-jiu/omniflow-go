@@ -12,14 +12,18 @@ import (
 )
 
 func validateNodeSelector(fs *flag.FlagSet, nodeID uint64, nodePath string) error {
+	return validateIDOrPath(fs, "node-id", nodeID, "path", nodePath)
+}
+
+func validateIDOrPath(fs *flag.FlagSet, idFlag string, id uint64, pathFlag, value string) error {
 	var targets int
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "node-id" || f.Name == "path" {
+		if f.Name == idFlag || f.Name == pathFlag {
 			targets++
 		}
 	})
-	if targets != 1 || (nodeID == 0 && strings.TrimSpace(nodePath) == "") {
-		return errors.New("specify exactly one of --node-id and --path")
+	if targets != 1 || (id == 0 && strings.TrimSpace(value) == "") {
+		return fmt.Errorf("specify exactly one of --%s and --%s", idFlag, pathFlag)
 	}
 	return nil
 }

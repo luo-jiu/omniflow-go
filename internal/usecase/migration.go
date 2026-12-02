@@ -79,7 +79,7 @@ func NewMigrationUseCase(
 
 // Enqueue 创建迁移任务。
 func (u *MigrationUseCase) Enqueue(ctx context.Context, cmd EnqueueMigrationCommand) (EnqueueMigrationResult, error) {
-	if u.repo == nil || u.registry == nil {
+	if u.repo == nil || u.registry == nil || u.tx == nil {
 		return EnqueueMigrationResult{}, fmt.Errorf("%w: migration not configured", ErrInvalidArgument)
 	}
 	if cmd.LibraryID <= 0 || cmd.RootNodeID <= 0 {
@@ -158,15 +158,20 @@ func (u *MigrationUseCase) Enqueue(ctx context.Context, cmd EnqueueMigrationComm
 	}
 
 	taskID := uuid.NewString()
-	task, err := u.repo.CreateTaskWithItems(ctx, migrationpg.CreateTaskInput{
-		ID:             taskID,
-		ActorID:        cmd.Actor.ID,
-		LibraryID:      cmd.LibraryID,
-		RootNodeID:     cmd.RootNodeID,
-		TargetProvider: target,
-		TotalObjects:   totalObjects,
-		TotalBytes:     totalBytes,
-	}, items)
+	var task domainmigration.Task
+	err = u.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		var createErr error
+		task, createErr = u.repo.CreateTaskWithItems(txCtx, migrationpg.CreateTaskInput{
+			ID:             taskID,
+			ActorID:        cmd.Actor.ID,
+			LibraryID:      cmd.LibraryID,
+			RootNodeID:     cmd.RootNodeID,
+			TargetProvider: target,
+			TotalObjects:   totalObjects,
+			TotalBytes:     totalBytes,
+		}, items)
+		return createErr
+	})
 	if err != nil {
 		return EnqueueMigrationResult{}, fmt.Errorf("create migration task: %w", err)
 	}
@@ -255,13 +260,29 @@ func (u *MigrationUseCase) ListTaskItems(ctx context.Context, principal actor.Ac
 
 // StorageDistribution 给迁移 dialog 返回当前节点子树的 provider 分布。
 func (u *MigrationUseCase) StorageDistribution(ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64) ([]migrationpg.ProviderDistribution, error) {
-	if libraryID <= 0 || rootNodeID <= 0 {
-		return nil, fmt.Errorf("%w: libraryId and rootNodeId are required", ErrInvalidArgument)
-	}
-	if err := u.authorize(ctx, principal, uint64(libraryID), authz.ActionRead); err != nil {
+	if err := u.authorizeDistribution(ctx, principal, libraryID, rootNodeID); err != nil {
 		return nil, err
 	}
 	return u.repo.CountStorageDistribution(ctx, libraryID, rootNodeID)
+}
+
+// BucketDistribution 返回节点下有效文件的记录位置，无需访问对象存储。
+func (u *MigrationUseCase) BucketDistribution(ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64) ([]domainmigration.BucketFileUsage, error) {
+	if err := u.authorizeDistribution(ctx, principal, libraryID, rootNodeID); err != nil {
+		return nil, err
+	}
+	rows, err := u.repo.CountBucketDistribution(ctx, libraryID, rootNodeID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil, ErrNotFound
+	}
+	return rows, err
+}
+
+func (u *MigrationUseCase) authorizeDistribution(ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64) error {
+	if libraryID <= 0 || rootNodeID <= 0 {
+		return fmt.Errorf("%w: libraryId and rootNodeId are required", ErrInvalidArgument)
+	}
+	return u.authorize(ctx, principal, uint64(libraryID), authz.ActionRead)
 }
 
 // loadTask 拉取任务并做 actor 校验，actor 不一致按 ErrNotFound 返回防枚举。

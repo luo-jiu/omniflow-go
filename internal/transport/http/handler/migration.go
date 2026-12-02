@@ -37,7 +37,8 @@ type migrationTaskIDURI struct {
 }
 
 type storageDistributionQuery struct {
-	NodeID int64 `form:"nodeId" binding:"required"`
+	NodeID  int64  `form:"nodeId" binding:"required,gt=0"`
+	GroupBy string `form:"groupBy" binding:"omitempty,oneof=provider bucket"`
 }
 
 type libraryIDURIInt struct {
@@ -263,6 +264,15 @@ func (h *MigrationHandler) StorageDistribution(ctx *gin.Context) {
 		return
 	}
 
+	if query.GroupBy == "bucket" {
+		rows, err := h.uc.BucketDistribution(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID, query.NodeID)
+		if err != nil {
+			HandleUseCaseError(ctx, err)
+			return
+		}
+		Success(ctx, gin.H{"byBucket": rows})
+		return
+	}
 	dist, err := h.uc.StorageDistribution(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID, query.NodeID)
 	if err != nil {
 		HandleUseCaseError(ctx, err)

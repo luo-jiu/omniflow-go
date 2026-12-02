@@ -22,6 +22,7 @@ var (
 	MigrationTask          *migrationTask
 	MigrationTaskItem      *migrationTaskItem
 	Node                   *node
+	NodeCopyTask           *nodeCopyTask
 	NodeFile               *nodeFile
 	NodeMutationReceipt    *nodeMutationReceipt
 	NodeResourceTarget     *nodeResourceTarget
@@ -47,6 +48,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	MigrationTask = &Q.MigrationTask
 	MigrationTaskItem = &Q.MigrationTaskItem
 	Node = &Q.Node
+	NodeCopyTask = &Q.NodeCopyTask
 	NodeFile = &Q.NodeFile
 	NodeMutationReceipt = &Q.NodeMutationReceipt
 	NodeResourceTarget = &Q.NodeResourceTarget
@@ -73,6 +75,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		MigrationTask:          newMigrationTask(db, opts...),
 		MigrationTaskItem:      newMigrationTaskItem(db, opts...),
 		Node:                   newNode(db, opts...),
+		NodeCopyTask:           newNodeCopyTask(db, opts...),
 		NodeFile:               newNodeFile(db, opts...),
 		NodeMutationReceipt:    newNodeMutationReceipt(db, opts...),
 		NodeResourceTarget:     newNodeResourceTarget(db, opts...),
@@ -100,6 +103,7 @@ type Query struct {
 	MigrationTask          migrationTask
 	MigrationTaskItem      migrationTaskItem
 	Node                   node
+	NodeCopyTask           nodeCopyTask
 	NodeFile               nodeFile
 	NodeMutationReceipt    nodeMutationReceipt
 	NodeResourceTarget     nodeResourceTarget
@@ -128,6 +132,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		MigrationTask:          q.MigrationTask.clone(db),
 		MigrationTaskItem:      q.MigrationTaskItem.clone(db),
 		Node:                   q.Node.clone(db),
+		NodeCopyTask:           q.NodeCopyTask.clone(db),
 		NodeFile:               q.NodeFile.clone(db),
 		NodeMutationReceipt:    q.NodeMutationReceipt.clone(db),
 		NodeResourceTarget:     q.NodeResourceTarget.clone(db),
@@ -163,6 +168,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		MigrationTask:          q.MigrationTask.replaceDB(db),
 		MigrationTaskItem:      q.MigrationTaskItem.replaceDB(db),
 		Node:                   q.Node.replaceDB(db),
+		NodeCopyTask:           q.NodeCopyTask.replaceDB(db),
 		NodeFile:               q.NodeFile.replaceDB(db),
 		NodeMutationReceipt:    q.NodeMutationReceipt.replaceDB(db),
 		NodeResourceTarget:     q.NodeResourceTarget.replaceDB(db),
@@ -188,6 +194,7 @@ type queryCtx struct {
 	MigrationTask          IMigrationTaskDo
 	MigrationTaskItem      IMigrationTaskItemDo
 	Node                   INodeDo
+	NodeCopyTask           INodeCopyTaskDo
 	NodeFile               INodeFileDo
 	NodeMutationReceipt    INodeMutationReceiptDo
 	NodeResourceTarget     INodeResourceTargetDo
@@ -213,6 +220,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		MigrationTask:          q.MigrationTask.WithContext(ctx),
 		MigrationTaskItem:      q.MigrationTaskItem.WithContext(ctx),
 		Node:                   q.Node.WithContext(ctx),
+		NodeCopyTask:           q.NodeCopyTask.WithContext(ctx),
 		NodeFile:               q.NodeFile.WithContext(ctx),
 		NodeMutationReceipt:    q.NodeMutationReceipt.WithContext(ctx),
 		NodeResourceTarget:     q.NodeResourceTarget.WithContext(ctx),

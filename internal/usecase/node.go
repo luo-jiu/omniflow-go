@@ -95,18 +95,20 @@ type MoveNodeBatchItemCommand struct {
 }
 
 type MoveNodeBatchCommand struct {
-	Actor        actor.Actor
-	LibraryID    uint64
-	NewParentID  uint64
-	BeforeNodeID uint64
-	Items        []MoveNodeBatchItemCommand
-	DryRun       bool
+	Actor           actor.Actor
+	LibraryID       uint64
+	TargetLibraryID uint64
+	NewParentID     uint64
+	BeforeNodeID    uint64
+	Items           []MoveNodeBatchItemCommand
+	DryRun          bool
 }
 
 type MoveNodeBatchResult struct {
-	MovedCount        int      `json:"movedCount"`
-	AffectedParentIDs []uint64 `json:"affectedParentIds"`
-	MovedNodeIDs      []uint64 `json:"movedNodeIds"`
+	MovedCount         int      `json:"movedCount"`
+	AffectedParentIDs  []uint64 `json:"affectedParentIds"`
+	TransferredNodeIDs []uint64 `json:"transferredNodeIds,omitempty"`
+	MovedNodeIDs       []uint64 `json:"movedNodeIds"`
 }
 
 type SortComicChildrenCommand struct {
@@ -156,6 +158,7 @@ type ClearRecycleBinCommand struct {
 }
 
 type NodeUseCase struct {
+	copySlots  chan struct{}
 	nodes      *repository.NodeRepository
 	tx         repository.Transactor
 	authorizer authz.Authorizer
@@ -175,6 +178,7 @@ func NewNodeUseCase(
 		registry = registries[0]
 	}
 	return &NodeUseCase{
+		copySlots:  make(chan struct{}, 4),
 		nodes:      nodes,
 		tx:         tx,
 		authorizer: authorizer,
@@ -515,6 +519,7 @@ func (u *NodeUseCase) enrichStorageMetadata(row domainnode.Node) domainnode.Node
 	row.StorageEndpoint = strings.TrimSpace(pcfg.Endpoint)
 	if strings.TrimSpace(row.StorageBucket) == "" {
 		row.StorageBucket = strings.TrimSpace(pcfg.Bucket)
+		row.StorageBucketInferred = row.StorageBucket != ""
 	}
 	return row
 }
@@ -616,6 +621,10 @@ func (u *NodeUseCase) MoveBatch(ctx context.Context, cmd MoveNodeBatchCommand) (
 	normalizedItems := normalizeMoveBatchItems(cmd.Items)
 	if len(normalizedItems) == 0 {
 		return MoveNodeBatchResult{}, fmt.Errorf("%w: items are required", ErrInvalidArgument)
+	}
+
+	if cmd.TargetLibraryID != 0 && cmd.TargetLibraryID != cmd.LibraryID {
+		return u.moveAcrossLibraries(ctx, cmd, normalizedItems)
 	}
 
 	result := MoveNodeBatchResult{}

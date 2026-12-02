@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	domainmigration "omniflow-go/internal/domain/migration"
+	monitor "omniflow-go/internal/domain/resourcemonitor"
 )
 
 const successCode = "0"
@@ -236,10 +239,11 @@ type MoveNodeBatchItemRequest struct {
 }
 
 type MoveNodesBatchRequest struct {
-	NewParentID  uint64                     `json:"newParentId"`
-	BeforeNodeID uint64                     `json:"beforeNodeId,omitempty"`
-	LibraryID    uint64                     `json:"libraryId"`
-	Items        []MoveNodeBatchItemRequest `json:"items"`
+	NewParentID     uint64                     `json:"newParentId"`
+	BeforeNodeID    uint64                     `json:"beforeNodeId,omitempty"`
+	LibraryID       uint64                     `json:"libraryId"`
+	TargetLibraryID uint64                     `json:"targetLibraryId,omitempty"`
+	Items           []MoveNodeBatchItemRequest `json:"items"`
 }
 
 type BatchSetArchiveChildrenBuiltInTypeResult struct {
@@ -386,6 +390,27 @@ type StorageDistributionEntry struct {
 	Provider   string `json:"provider"`
 	FileCount  int64  `json:"fileCount"`
 	TotalBytes int64  `json:"totalBytes"`
+}
+
+// UnmarshalJSON 兼容迁移接口的 snake_case 和 CLI 已公开的 camelCase 结果。
+func (e *StorageDistributionEntry) UnmarshalJSON(data []byte) error {
+	type publicEntry StorageDistributionEntry
+	var wire struct {
+		publicEntry
+		Objects *int64 `json:"file_count"`
+		Bytes   *int64 `json:"total_bytes"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*e = StorageDistributionEntry(wire.publicEntry)
+	if wire.Objects != nil {
+		e.FileCount = *wire.Objects
+	}
+	if wire.Bytes != nil {
+		e.TotalBytes = *wire.Bytes
+	}
+	return nil
 }
 
 type StorageDistributionResult struct {
@@ -559,16 +584,32 @@ func (c *Client) UpdateNode(ctx context.Context, nodeID uint64, req UpdateNodeRe
 	)
 }
 
-func (c *Client) MoveNodesBatch(ctx context.Context, req MoveNodesBatchRequest, dryRun bool) error {
-	return c.doJSON(
+// MoveNodesBatchResult 包含实际移动的根与跨库迁出的全部 ID。
+type MoveNodesBatchResult struct {
+	MovedCount         int      `json:"movedCount"`
+	MovedNodeIDs       []uint64 `json:"movedNodeIds"`
+	AffectedParentIDs  []uint64 `json:"affectedParentIds"`
+	TransferredNodeIDs []uint64 `json:"transferredNodeIds,omitempty"`
+}
+
+func (c *Client) MoveNodesBatch(ctx context.Context, req MoveNodesBatchRequest, dryRun bool) (MoveNodesBatchResult, error) {
+	var result MoveNodesBatchResult
+	moveClient := *c
+	if req.TargetLibraryID != 0 && req.TargetLibraryID != req.LibraryID {
+		httpClient := *c.httpClient
+		httpClient.Timeout = 130 * time.Second
+		moveClient.httpClient = &httpClient
+	}
+	err := moveClient.doJSON(
 		ctx,
 		http.MethodPatch,
 		"/api/v1/nodes/move/batch",
 		withDryRunQuery(nil, dryRun),
 		req,
 		true,
-		nil,
+		&result,
 	)
+	return result, err
 }
 
 func (c *Client) BatchSetArchiveChildrenBuiltInType(
@@ -1015,19 +1056,41 @@ func (c *Client) StorageDistribution(
 	ctx context.Context,
 	libraryID, nodeID int64,
 ) (StorageDistributionResult, error) {
-	query := url.Values{}
-	query.Set("nodeId", strconv.FormatInt(nodeID, 10))
-
 	var out StorageDistributionResult
-	err := c.doJSON(
-		ctx,
-		http.MethodGet,
-		fmt.Sprintf("/api/v1/libraries/%d/storage-distribution", libraryID),
-		query,
-		nil,
-		true,
-		&out,
-	)
+	err := c.getStorageDistribution(ctx, libraryID, nodeID, "", &out)
+	return out, err
+}
+
+// BucketFileDistribution 是节点属性使用的文件数和字节统计，按 provider 与 bucket 区分。
+type BucketFileDistribution struct {
+	ByBucket []domainmigration.BucketFileUsage `json:"byBucket"`
+}
+
+// BucketDistribution 读取文件分布，并识别尚不支持该分组的旧服务端。
+func (c *Client) BucketDistribution(ctx context.Context, libraryID, nodeID int64) (BucketFileDistribution, error) {
+	var out BucketFileDistribution
+	if err := c.getStorageDistribution(ctx, libraryID, nodeID, "bucket", &out); err != nil {
+		return out, err
+	}
+	if out.ByBucket == nil {
+		return out, fmt.Errorf("服务器未返回按存储桶统计的文件分布")
+	}
+	return out, nil
+}
+
+func (c *Client) getStorageDistribution(ctx context.Context, libraryID, nodeID int64, groupBy string, out any) error {
+	query := url.Values{"nodeId": {strconv.FormatInt(nodeID, 10)}}
+	if groupBy != "" {
+		query.Set("groupBy", groupBy)
+	}
+	return c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/v1/libraries/%d/storage-distribution", libraryID), query, nil, true, out)
+}
+
+// LibraryOverview 读取单库桶用量和连通状态。
+func (c *Client) LibraryOverview(ctx context.Context, libraryID int64) (monitor.LibraryOverview, error) {
+	var out monitor.LibraryOverview
+	path := fmt.Sprintf("/api/v1/libraries/%d/overview", libraryID)
+	err := c.doJSON(ctx, http.MethodGet, path, nil, nil, true, &out)
 	return out, err
 }
 

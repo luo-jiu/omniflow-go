@@ -93,3 +93,12 @@ type ProgressDelta struct {
 	TransferredBytes int64
 	CurrentObjectKey string
 }
+
+// BucketFileUsage 是节点属性中的逻辑文件统计。同一对象的两个文件引用分别计数。
+type BucketFileUsage struct {
+	Provider             string `json:"provider"`
+	Bucket               string `json:"bucket"`
+	FileCount            int64  `json:"fileCount"`
+	TotalBytes           int64  `json:"totalBytes"`
+	UnknownSizeFileCount int64  `json:"unknownSizeFileCount"`
+}

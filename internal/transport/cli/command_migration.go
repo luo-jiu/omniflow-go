@@ -241,11 +241,12 @@ func (a *App) runStorageDistribution(args []string) error {
 	fs := a.newFlagSet("storage distribution")
 
 	var (
-		baseURL   string
-		libraryID int64
-		nodeID    int64
-		jsonOut   bool
+		baseURL, groupBy string
+		libraryID        int64
+		nodeID           int64
+		jsonOut          bool
 	)
+	fs.StringVar(&groupBy, "group-by", "provider", "group by provider or bucket")
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.Int64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.Int64Var(&nodeID, "node-id", 0, "root node id (required)")
@@ -264,11 +265,38 @@ func (a *App) runStorageDistribution(args []string) error {
 		return errors.New("`--node-id` is required and must be > 0")
 	}
 
+	if groupBy != "provider" && groupBy != "bucket" {
+		return errors.New("--group-by must be provider or bucket")
+	}
 	_, client, err := a.resolveClient(baseURL, true)
 	if err != nil {
 		return err
 	}
 
+	if groupBy == "bucket" {
+		dist, err := client.BucketDistribution(context.Background(), libraryID, nodeID)
+		if err != nil {
+			return err
+		}
+		if jsonOut {
+			return a.printJSON(dist)
+		}
+		if len(dist.ByBucket) == 0 {
+			a.println("no files under this node")
+		}
+		for _, row := range dist.ByBucket {
+			provider, bucket := row.Provider, row.Bucket
+			if provider == "" {
+				provider = "(unknown)"
+			}
+			if bucket == "" {
+				bucket = "(unknown)"
+			}
+			a.printf("provider=%s bucket=%s files=%d known-bytes=%d unknown-size-files=%d\n",
+				provider, bucket, row.FileCount, row.TotalBytes, row.UnknownSizeFileCount)
+		}
+		return nil
+	}
 	dist, err := client.StorageDistribution(context.Background(), libraryID, nodeID)
 	if err != nil {
 		return err

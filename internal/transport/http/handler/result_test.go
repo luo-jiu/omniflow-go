@@ -11,7 +11,6 @@ import (
 func TestSuccessWithDryRun(t *testing.T) {
 	t.Parallel()
 
-	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(rec)
 
@@ -37,7 +36,6 @@ func TestSuccessWithDryRun(t *testing.T) {
 func TestSuccessNoDataWithDryRun(t *testing.T) {
 	t.Parallel()
 
-	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(rec)
 
@@ -63,7 +61,6 @@ func TestSuccessNoDataWithDryRun(t *testing.T) {
 func TestMarkDryRunHeader(t *testing.T) {
 	t.Parallel()
 
-	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(rec)
 

@@ -8,6 +8,8 @@ package repository
 
 import (
 	"context"
+	"fmt"
+	"gorm.io/gorm/clause"
 	"time"
 
 	domain "omniflow-go/internal/domain/migration"
@@ -92,6 +94,18 @@ func (r *MigrationRepository) CreateTaskWithItems(
 	}
 
 	db := r.dbWithContext(ctx)
+	// 在任务与子项同时可见前锁住枚举到的对象，避免跨库移动后提交旧库的迁移计划。
+	var ids []int64
+	for _, item := range items {
+		ids = append(ids, item.StorageObjectID)
+	}
+	var located []int64
+	if err := db.Model(&pgmodel.StorageObject{}).Where("library_id = ? AND id IN ?", task.LibraryID, ids).Order("id").Clauses(clause.Locking{Strength: "SHARE"}).Pluck("id", &located).Error; err != nil {
+		return domain.Task{}, mapDBError(err)
+	}
+	if len(located) != len(ids) {
+		return domain.Task{}, fmt.Errorf("迁移对象的归属已更改，请重新选择")
+	}
 	if err := db.Create(taskRow).Error; err != nil {
 		return domain.Task{}, mapDBError(err)
 	}

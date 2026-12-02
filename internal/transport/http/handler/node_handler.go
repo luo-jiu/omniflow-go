@@ -78,10 +78,11 @@ type moveNodeBatchItemRequest struct {
 }
 
 type moveNodesBatchRequest struct {
-	NewParentID  uint64                     `json:"newParentId" binding:"required"`
-	BeforeNodeID uint64                     `json:"beforeNodeId"`
-	LibraryID    uint64                     `json:"libraryId" binding:"required"`
-	Items        []moveNodeBatchItemRequest `json:"items" binding:"required"`
+	NewParentID     uint64                     `json:"newParentId" binding:"required"`
+	BeforeNodeID    uint64                     `json:"beforeNodeId"`
+	LibraryID       uint64                     `json:"libraryId" binding:"required"`
+	TargetLibraryID *uint64                    `json:"targetLibraryId" binding:"omitempty,gt=0"`
+	Items           []moveNodeBatchItemRequest `json:"items" binding:"required"`
 }
 
 // parseNodeScope 从 URI 解析节点 ID，并从查询参数解析资料库 ID。

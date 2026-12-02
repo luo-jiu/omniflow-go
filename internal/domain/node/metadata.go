@@ -1,6 +1,18 @@
 package node
 
-import "context"
+import (
+	"context"
+	"strings"
+)
+
+// WithDisplayExtension 为节点名或以节点名结尾的库内路径补足文件后缀，兼容名称已含后缀的旧节点。
+func WithDisplayExtension(nameOrPath, ext string, kind Type) string {
+	if kind != TypeFile || nameOrPath == "" || ext == "" ||
+		strings.HasSuffix(strings.ToLower(nameOrPath), "."+strings.ToLower(ext)) {
+		return nameOrPath
+	}
+	return nameOrPath + "." + ext
+}
 
 // MetadataQuery 描述只读节点查询，不依赖对象存储。
 type MetadataQuery struct {

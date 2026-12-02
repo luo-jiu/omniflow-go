@@ -11,6 +11,7 @@ import (
 	domainnode "omniflow-go/internal/domain/node"
 	pgmodel "omniflow-go/internal/repository/postgres/model"
 
+	"gorm.io/gen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -168,12 +169,25 @@ func (r *NodeRepository) LockNodeForUpdate(ctx context.Context, nodeID, libraryI
 // UpdateNodeFields 更新节点元数据字段。
 func (r *NodeRepository) UpdateNodeFields(ctx context.Context, nodeID, libraryID uint64, updates map[string]any) (bool, error) {
 	q := r.query(ctx)
-	info, err := q.Node.WithContext(ctx).
-		Where(
-			q.Node.ID.Eq(toPGInt64(nodeID)),
-			q.Node.LibraryID.Eq(toPGInt64(libraryID)),
-		).
-		Updates(updates)
+	update := q.Node.WithContext(ctx).Where(
+		q.Node.ID.Eq(toPGInt64(nodeID)), q.Node.LibraryID.Eq(toPGInt64(libraryID)),
+	)
+	// 写入封面的同一条语句锁定被引用的节点。跨库移动要么看到这个引用，要么先完成并令本次条件失效。
+	if meta, ok := updates["view_meta"].(string); ok {
+		var previous uint64
+		for _, kind := range []string{"VIDEO", "COMIC"} {
+			coverID := domainnode.ArchiveCoverNodeID(meta, kind)
+			if coverID == 0 || coverID == previous {
+				continue
+			}
+			previous = coverID
+			cover := q.Node.WithContext(ctx).Select(q.Node.ID).
+				Where(q.Node.ID.Eq(toPGInt64(coverID)), q.Node.LibraryID.Eq(toPGInt64(libraryID))).
+				Clauses(clause.Locking{Strength: "SHARE"})
+			update = update.Where(gen.Exists(cover))
+		}
+	}
+	info, err := update.Updates(updates)
 	if err != nil {
 		return false, err
 	}

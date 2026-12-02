@@ -25,6 +25,7 @@ var defaultTableModels = map[string]string{
 	"library_tree_revisions": "LibraryTreeRevision",
 	"nodes":                  "Node",
 	"node_mutation_receipts": "NodeMutationReceipt",
+	"node_copy_tasks":        "NodeCopyTask",
 	"node_tag_rel":           "NodeTagRel",
 	"node_resource_targets":  "NodeResourceTarget",
 	"node_files":             "NodeFile",

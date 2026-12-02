@@ -271,7 +271,7 @@ func (a *App) buildCommandTree() *command {
 	fs := &command{
 		Name:     "fs",
 		Summary:  "File system commands",
-		Usage:    "of fs <mkdir|read|write|rename|rename-batch|rename-status|configure|mv|rm|ls|search|tags|tags-update|archive|recycle|path> [flags]",
+		Usage:    "of fs <mkdir|read|write|cp|copy-tasks|rename|rename-batch|rename-status|configure|mv|rm|ls|search|tags|tags-update|archive|recycle|path> [flags]",
 		Children: map[string]*command{},
 	}
 	fs.Children["mkdir"] = &command{
@@ -382,23 +382,53 @@ func (a *App) buildCommandTree() *command {
 		Run: a.runFSConfigure,
 	}
 	fs.Children["cp"] = &command{
-		Name:     "cp",
-		Summary:  "Copy a file or explicit recursive directory within a library",
-		Usage:    "of fs cp --library-id <id> --node-id <id> --parent-id <id> [--name <filename>] [--recursive] [--conflict-policy <error|auto_rename>] [--dry-run] [--json] [--base-url <url>]",
-		Flags:    []string{"--library-id <id> library id", "--node-id <id> source node", "--parent-id <id> destination directory", "--name <filename> complete filename", "--recursive copy directory contents", "--conflict-policy <error|auto_rename> name conflicts", "--dry-run validate only", "--json JSON output", "--base-url <url> API base URL"},
-		Examples: []string{"of fs cp --library-id 3 --node-id 9 --parent-id 10 --name copy.txt --dry-run --json", "of fs cp --library-id 3 --node-id 12 --parent-id 10 --recursive --conflict-policy auto_rename"},
-		Run:      a.runFSCopy,
+		Name:    "cp",
+		Summary: "Copy a file or directory to a folder in the same or another library",
+		Usage: "of fs cp --library-id <id> (--node-id <id>|--node-path </a/b>) [--target-library-id <id>] " +
+			"(--parent-id <id>|--parent-path </a/b>) [--name <filename>] [--recursive] " +
+			"[--conflict-policy <error|auto_rename>] [--async|--operation-id <uuid>] [--dry-run] [--json] [--base-url <url>]",
+		Flags: []string{
+			"--library-id <id> source library id",
+			"--node-id <id> source node",
+			"--node-path <path> source display path, including file extension",
+			"--target-library-id <id> destination library (defaults to source)",
+			"--parent-id <id> destination directory",
+			"--parent-path <path> destination directory path (use / for its library root)",
+			"--name <filename> complete filename",
+			"--recursive copy directory contents",
+			"--async submit a tracked copy",
+			"--operation-id <uuid> submit or look up the same copy",
+			"--conflict-policy <error|auto_rename> name conflicts",
+			"--dry-run validate only",
+			"--json JSON output",
+			"--base-url <url> API base URL",
+		},
+		Examples: []string{
+			"of fs cp --library-id 3 --node-id 9 --parent-id 10 --name copy.txt --dry-run --json",
+			"of fs cp --library-id 3 --node-id 12 --parent-id 10 --recursive --conflict-policy auto_rename",
+			"of fs cp --library-id 3 --node-path /notes.md --target-library-id 4 --parent-path /docs --dry-run --json",
+		},
+		Run: a.runFSCopy,
+	}
+	fs.Children["copy-tasks"] = &command{
+		Name: "copy-tasks", Summary: "Inspect recent copies or a specific operation",
+		Usage: "of fs copy-tasks [--operation-id <uuid>|--visible-only] [--base-url <url>] [--json]",
+		Flags: []string{"--operation-id <uuid> read one operation and its committed result",
+			"--visible-only show slow or failed tasks", "--base-url <url> API base URL", "--json JSON output"},
+		Examples: []string{"of fs copy-tasks --visible-only --json", "of fs copy-tasks --operation-id 355fa46a-077e-41f7-a328-dd382e6e84c0 --json"},
+		Run:      a.runFSCopyTasks,
 	}
 	fs.Children["mv"] = &command{
 		Name:    "mv",
 		Summary: "Move a node to another parent",
-		Usage:   "of fs mv --library-id <id> (--node-id <id>|--node-path </a/b>) (--new-parent-id <id>|--new-parent-path </a/b>) [--before-node-id <id>] [--name <name>] [--base-url <url>] [--dry-run] [--json]",
+		Usage:   "of fs mv --library-id <id> (--node-id <id>|--node-path </a/b>) [--target-library-id <id>] (--new-parent-id <id>|--new-parent-path </a/b>) [--before-node-id <id>] [--name <name>] [--base-url <url>] [--dry-run] [--json]",
 		Flags: []string{
 			"--library-id <id>    library id (required)",
 			"--node-id <id>       target node id",
 			"--node-path <p>      target node path from root",
 			"--new-parent-id <id> target parent node id",
 			"--new-parent-path <p> target parent path from root",
+			"--target-library-id <id> destination library (defaults to source)",
 			"--before-node-id <id> optional sibling id to place before",
 			"--name <name>        optional rename while moving",
 			"--base-url <url>     API base URL",
@@ -599,13 +629,13 @@ func (a *App) buildCommandTree() *command {
 		Usage:   "of fs path resolve --library-id <id> --path </a/b> [--base-url <url>] [--json]",
 		Flags: []string{
 			"--library-id <id>   library id (required)",
-			"--path <path>       path from root, e.g. /docs/ch1 (required)",
+			"--path <path>       path from root, including file extension (a unique stored name is also accepted)",
 			"--base-url <url>    API base URL",
 			"--json              output JSON",
 		},
 		Examples: []string{
-			"of fs path resolve --library-id 1 --path /docs/ch1",
-			"of fs path resolve --library-id 1 --path docs/ch1 --json",
+			"of fs path resolve --library-id 3 --path /docs/ch1",
+			"of fs path resolve --library-id 3 --path /docs/notes.md --json",
 		},
 		Run: a.runFSPathResolve,
 	}
@@ -882,8 +912,15 @@ func (a *App) buildCommandTree() *command {
 	resourceMonitor := &command{
 		Name:     "resource-monitor",
 		Summary:  "Resource monitor commands",
-		Usage:    "of resource-monitor <sample> [flags]",
+		Usage:    "of resource-monitor <overview|sample> [flags]",
 		Children: map[string]*command{},
+	}
+	resourceMonitor.Children["overview"] = &command{
+		Name: "overview", Summary: "Show a library's recorded bucket usage and reachability",
+		Usage:    "of resource-monitor overview --library-id <id> [--base-url <url>] [--json]",
+		Flags:    []string{"--library-id <id>    required library ID", "--base-url <url>    API base URL", "--json              output JSON"},
+		Examples: []string{"of resource-monitor overview --library-id 3 --json"},
+		Run:      a.runResourceMonitorOverview,
 	}
 	resourceMonitor.Children["sample"] = &command{
 		Name:    "sample",
@@ -930,17 +967,18 @@ func (a *App) buildCommandTree() *command {
 	}
 	storage.Children["distribution"] = &command{
 		Name:    "distribution",
-		Summary: "Show storage provider distribution under a node",
-		Usage:   "of storage distribution --library-id <id> --node-id <id> [--base-url <url>] [--json]",
+		Summary: "Show physical objects by provider or logical files by bucket",
+		Usage:   "of storage distribution --library-id <id> --node-id <id> [--group-by provider|bucket] [--base-url <url>] [--json]",
 		Flags: []string{
 			"--library-id <id>   library id (required)",
 			"--node-id <id>      root node id (required)",
+			"--group-by <kind>   provider (default) or bucket",
 			"--base-url <url>    API base URL",
 			"--json              output JSON",
 		},
 		Examples: []string{
 			"of storage distribution --library-id 1 --node-id 100",
-			"of storage distribution --library-id 1 --node-id 100 --json",
+			"of storage distribution --library-id 3 --node-id 100 --group-by bucket --json",
 		},
 		Run: a.runStorageDistribution,
 	}

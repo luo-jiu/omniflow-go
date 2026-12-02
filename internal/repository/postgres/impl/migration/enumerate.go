@@ -6,6 +6,17 @@ import (
 	domain "omniflow-go/internal/domain/migration"
 )
 
+// 子树只沿同库的有效节点展开，包含查询起点。
+const activeSubtreeSQL = `
+    WITH RECURSIVE sub AS (
+        SELECT id, node_type FROM nodes
+        WHERE id = ? AND library_id = ? AND deleted_at IS NULL
+        UNION ALL
+        SELECT n.id, n.node_type FROM nodes n
+        JOIN sub s ON n.parent_id = s.id
+        WHERE n.library_id = ? AND n.deleted_at IS NULL
+    )`
+
 // EnumerateStorageObjectsUnderNode 枚举给定 root_node 子树（含自身）下所有 file 类型节点
 // 引用的 distinct storage_object，过滤掉已经位于目标 provider 上的对象。
 //
@@ -18,17 +29,7 @@ func (r *MigrationRepository) EnumerateStorageObjectsUnderNode(
 	libraryID, rootNodeID int64,
 	excludeProvider string,
 ) ([]domain.StorageObjectRef, error) {
-	const querySQL = `
-		WITH RECURSIVE sub AS (
-			SELECT id
-			FROM nodes
-			WHERE id = ? AND library_id = ? AND deleted_at IS NULL
-			UNION ALL
-			SELECT n.id
-			FROM nodes n
-			JOIN sub s ON n.parent_id = s.id
-			WHERE n.library_id = ? AND n.deleted_at IS NULL
-		)
+	const querySQL = activeSubtreeSQL + `
 		SELECT DISTINCT
 			so.id            AS storage_object_id,
 			so.provider      AS provider,
@@ -84,28 +85,17 @@ func (r *MigrationRepository) CountStorageDistribution(
 	ctx context.Context,
 	libraryID, rootNodeID int64,
 ) ([]ProviderDistribution, error) {
-	const querySQL = `
-		WITH RECURSIVE sub AS (
-			SELECT id
-			FROM nodes
-			WHERE id = ? AND library_id = ? AND deleted_at IS NULL
-			UNION ALL
-			SELECT n.id
-			FROM nodes n
-			JOIN sub s ON n.parent_id = s.id
-			WHERE n.library_id = ? AND n.deleted_at IS NULL
-		)
-		SELECT
-			so.provider AS provider,
-			COUNT(DISTINCT so.id) AS file_count,
-			COALESCE(SUM(so.content_length), 0) AS total_bytes
-		FROM sub
-		JOIN node_files nf ON nf.file_id = sub.id AND nf.library_id = ?
-		JOIN storage_objects so
-		     ON so.id = nf.storage_object_id
-		    AND so.library_id = ?
-		    AND so.deleted_at IS NULL
-		GROUP BY so.provider
+	const querySQL = activeSubtreeSQL + `
+        , objects AS (
+            SELECT DISTINCT so.id, so.provider, so.content_length
+            FROM sub
+            JOIN node_files nf ON nf.file_id = sub.id AND nf.library_id = ?
+            JOIN storage_objects so ON so.id = nf.storage_object_id
+                AND so.library_id = ? AND so.deleted_at IS NULL
+            WHERE sub.node_type = 1
+        )
+        SELECT provider, COUNT(*) AS file_count, SUM(content_length) AS total_bytes
+        FROM objects GROUP BY provider ORDER BY provider
 	`
 	var rows []ProviderDistribution
 	if err := r.dbWithContext(ctx).
@@ -121,4 +111,33 @@ type ProviderDistribution struct {
 	Provider   string `json:"provider"`
 	FileCount  int64  `json:"file_count"`
 	TotalBytes int64  `json:"total_bytes"`
+}
+
+// CountBucketDistribution 按实际记录的 provider、bucket 统计每个逻辑文件及其已知大小。
+func (r *MigrationRepository) CountBucketDistribution(ctx context.Context, libraryID, rootNodeID int64) ([]domain.BucketFileUsage, error) {
+	const querySQL = activeSubtreeSQL + `
+        SELECT COALESCE(BTRIM(so.provider), '') AS provider, COALESCE(BTRIM(so.bucket), '') AS bucket,
+            COUNT(*) FILTER (WHERE sub.node_type = 1) AS file_count,
+            COALESCE(SUM(nf.file_size) FILTER (WHERE nf.file_size >= 0), 0) AS total_bytes,
+            COUNT(*) FILTER (WHERE sub.node_type = 1 AND (nf.file_size IS NULL OR nf.file_size < 0)) AS unknown_size_file_count
+        FROM sub
+        LEFT JOIN node_files nf ON sub.node_type = 1 AND nf.file_id = sub.id AND nf.library_id = ?
+        LEFT JOIN storage_objects so ON so.id = nf.storage_object_id AND so.library_id = ? AND so.deleted_at IS NULL
+        GROUP BY 1, 2 ORDER BY 1, 2`
+	var rows []domain.BucketFileUsage
+	if err := r.dbWithContext(ctx).Raw(querySQL, rootNodeID, libraryID, libraryID, libraryID, libraryID).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, ErrNotFound
+	}
+	// 有效目录自身参与查询，保证空目录能和不存在的起点区分。仅输出包含文件的分组。
+	files := rows[:0]
+	for _, row := range rows {
+		if row.FileCount > 0 {
+			files = append(files, row)
+		}
+	}
+	return files, nil
 }

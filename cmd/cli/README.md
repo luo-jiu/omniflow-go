@@ -12,6 +12,10 @@
 
 `of fs rename --node-id <id> --name <主体名> [--ext <后缀>]` 可单独调整文件扩展名。省略 `--ext` 时保留当前扩展名。
 
+`of fs mv --library-id 3 --node-id <id> --target-library-id 4 --new-parent-path /测试 --dry-run --json` 预演跨库移动并返回全部迁出节点 ID。见[跨仓库移动](../../docs/architecture/node-cross-library-move.md)。
+
+`fs path resolve`、`fs mv`、`fs rm` 按文件显示名或历史存储名称逐段匹配。输入同时命中多个节点时返回歧义错误，调用方可以用 `fs ls` 核对后改用节点 ID。
+
 `of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json` 对明确旧值快照批量改名；文件为 items 数组。提交不明时使用 `of fs rename-status --library-id 3 --operation-id <uuid> --json` 查询持久回执，不能把 not_found 当作无在途操作。详见 [条件批量改名](../../docs/architecture/node-conditional-rename.md)。
 
 `of tag ls` 可用 `--node-id` 或 `--path` 查看一个文件或目录的标签名称和属性。`of fs tags` 查询直接绑定的 ID，`of fs tags-update` 按 ID 增删绑定并支持 `--dry-run`。这两个命令要求 `--library-id`，并在 `--node-id` 和 `--path` 中选一项。路径采用库中显示的完整文件名。见[节点标签增量契约](../../docs/architecture/node-tag-delta.md)。
@@ -72,12 +76,13 @@
   - 详见 `docs/architecture/upload-direct-design.md`。
 - 存储迁移命令把节点子树下的 `storage_objects` 物理对象搬到目标 provider，节点元数据保持不变：
   - `of storage migrate --library-id <id> --node-id <id> --target-provider <alias> [--dry-run] [--json]`：入队迁移。`--dry-run` 只跑校验和枚举，返回 `{plannedObjects, plannedBytes}` 不落库。
-  - `of storage distribution --library-id <id> --node-id <id> [--json]`：按 provider 统计当前节点子树文件数 / 字节数，便于决定目标 provider。
+  - `of storage distribution --library-id <id> --node-id <id> [--group-by provider|bucket] [--json]`：默认按 provider 统计去重对象数与字节数。选择 `bucket` 时按实际 provider 和桶统计逻辑文件数、已知字节数和缺失大小的文件数。
   - `of storage migration ls [--library-id <id>] [--status running,pending] [--limit <n>] [--json]`：列举当前 actor 的迁移任务。
   - `of storage migration status --task-id <id> [--items] [--json]`：单任务详情；`--items` 同时拉子项列表。
   - `of storage migration cancel --task-id <id> [--dry-run] [--json]`：取消任务（已运行子项保留，pending 子项被 worker 抢到时立刻 skipped）。
   - 与 Web UI 共用 6 个 `/api/v1/migration/...` 端点，详见 `docs/architecture/storage-migration-design.md`。
 - 资源监测命令用于采集控制台历史样本：
+  - `of resource-monitor overview --library-id <id> [--json]`：查看该库各桶的去重字节、占比、可见文件数及连通状态。
   - `of resource-monitor sample [--library-id <id>] [--dry-run] [--json]`：显式采集全局或资料库范围的资源监测样本。`--dry-run` 返回预览但不写入 `resource_monitor_samples`。
 - 路径演进策略：写命令保持 `id` 参数兼容，同时逐步增加 `path` 参数入口。
 
@@ -144,6 +149,8 @@ GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
 
 ## 文本内容保存补充
 
-`of fs cp --library-id 3 --node-id 9 --parent-id 10 [--name copy.txt] [--recursive] [--conflict-policy error|auto_rename] [--dry-run] [--json]` 复制同库节点。目录必须显式递归，文件对象独立存储；提交不明时先检查目标，不自动重试。详见 [复制契约](../../docs/architecture/node-copy-contract.md)。
+`of fs cp --library-id 3 --node-id 9 --parent-id 10` 在源库内复制。`--target-library-id` 可指定另一个目标库。源节点可用 `--node-path` 替代 `--node-id`，目标目录可用 `--parent-path` 替代 `--parent-id`。例如 `of fs cp --library-id 3 --node-path '/文档/说明.md' --target-library-id 4 --parent-path '/' --dry-run --json` 可预演复制到库 4 的根目录。复制目录需要 `--recursive`。提交结果不明时先检查目标目录。详见[复制契约](../../docs/architecture/node-copy-contract.md)。
+
+后台复制使用 `fs cp --async --json`，也可传 `--operation-id <uuid>` 重放同一操作。用 `fs copy-tasks [--operation-id <uuid>|--visible-only] --json` 查询进度和最终副本。
 
 `of fs write --library-id 3 --node-id 9 --file ./notes.txt --dry-run --json` 验证既有文件保存，去掉 `--dry-run` 执行；`--expected-storage-key` 可指定节点详情中的版本条件。新文件使用上传命令。详见 [条件写入契约](../../docs/architecture/conditional-file-write.md)。

@@ -145,3 +145,21 @@ func (h *ResourceMonitorHandler) CaptureSample(ctx *gin.Context) {
 	}
 	Success(ctx, sample)
 }
+
+// LibraryOverview 返回指定资料库的桶用量和受当前连通性影响的文件数。
+func (h *ResourceMonitorHandler) LibraryOverview(ctx *gin.Context) {
+	var uri libraryIDURI
+	if !BindURI(ctx, &uri) {
+		return
+	}
+	if h.uc == nil {
+		InternalError(ctx, "resource monitor service not configured")
+		return
+	}
+	result, err := h.uc.LibraryOverview(ctx.Request.Context(), actorFromContext(ctx), uri.ID)
+	if err != nil {
+		HandleUseCaseError(ctx, err)
+		return
+	}
+	Success(ctx, result)
+}

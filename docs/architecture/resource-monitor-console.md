@@ -246,6 +246,15 @@ POST /api/v1/resource-monitor/samples?libraryId=123
 }
 ```
 
+### 3.5 单库概览
+
+`GET /api/v1/libraries/:libraryId/overview` 与 `of resource-monitor overview --library-id <id> [--json]` 提供同一只读结果。精确的库范围遵循内容读取权限，未解锁返回 423。打开或刷新只读取当前数据，无历史采样写入。
+
+- `generatedAt` 为本次统计时间。`physicalBytes` 是该库全部已记录存储对象的去重字节，包含回收站与无引用对象。`fileCount` 为仍可见的文件引用数。
+- `buckets` 按本库物理字节降序列出用到的位置，每项包含 `provider / bucket / physicalBytes / percent / fileCount / status`。百分比的分母是本库总物理字节。
+- 只检查当前库有记录且与配置的别名和桶名都匹配的对象存储。`ok / error / unknown` 分别表示探针成功、探针失败和无法核实。历史桶名和缺失配置保持未核实。探针只检查桶的可达性。
+- `unreachableFileCount` 汇总失败桶的可见文件引用，`unknownFileCount` 单列未核实位置的引用。空库返回零值与空数组，统计查询失败返回错误。
+
 ## 4. 统计口径
 
 - `physicalBytes`：按 distinct `storage_objects` 聚合 `content_length`，代表真实对象占用。

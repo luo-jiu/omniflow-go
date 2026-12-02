@@ -70,6 +70,7 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - `GET /api/v1/user/me/preferences/:namespace`：读取单命名空间偏好，不存在时返回 `404`。
   - `PUT /api/v1/user/me/preferences/:namespace`：按 `expectedRevision` 创建或完整替换单命名空间；版本冲突返回 `409`，支持 `dryRun=true`。
   - 偏好按 `user_id + namespace` 存入 `user_preferences`，详细契约见 `docs/architecture/user-preferences.md`。
+- `GET /api/v1/libraries/:libraryId/overview` 按仓库内容读权限返回桶用量、可见文件数与连通性，口径见[资源监测契约](../architecture/resource-monitor-console.md#35-单库概览)。
 - `GET /api/v1/resource-monitor/snapshot`
   - 返回当前 actor 拥有资料库范围内的资源分布快照；支持可选 `libraryId` 查询参数收敛到指定资料库。
   - `summary` 包含 `providerCount / bucketCount / objectCount / fileRefCount / physicalBytes / visible* / recycle* / orphan* / unmatchedCount / legacyProviderCount`。
@@ -110,7 +111,7 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - 若文件节点来自右键新建、尚未绑定 `node_files` / `storage_objects`，首次写入会初始化空文件对象，之后可正常获取预签名链接。
   - 支持 `dryRun` 查询参数，dry-run 只做校验，不写对象存储和数据库。
 - `PATCH /api/v1/nodes/move/batch`
-  - 归档目录允许作为移动目标；移动接口只保留跨库、移动到自身 / 子节点、同目录可见名称冲突等通用安全校验。
+  - 普通和归档目录可作目标。跨库时提交可选 `targetLibraryId`，要求两库写权限，同事务转移整棵子树。重名和超出选择范围的存储或封面引用会阻止移动。见[跨仓库移动](../architecture/node-cross-library-move.md)。
 - `GET /api/v1/nodes/recycle/library/:libraryId`
   - 返回回收站顶层条目，文件条目会包含物理存储摘要：`storageProvider`、`storageProviderType`、`storageProviderLabel`、`storageEndpoint`、`storageBucket`、`storageKey`。
   - 目录条目会聚合子树文件的 `storageLocations`，每个位置包含 provider / bucket / endpoint 和文件数量，用于前端展示资源目录实际占用的物理存储。
@@ -142,7 +143,7 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - `GET /api/v1/migration/tasks/:id`：单任务详情。
   - `POST /api/v1/migration/tasks/:id/cancel`：取消任务（运行中保留已完成项，pending 子项被 worker 抢到时立刻 skipped）；支持 `?dryRun=true` 仅校验。
   - `GET /api/v1/migration/tasks/:id/items`：子项列表（调试用）。
-  - `GET /api/v1/libraries/:libraryId/storage-distribution?nodeId=N`：按 provider 统计当前节点子树文件数 / 字节数，迁移对话框依赖此接口判断"100% 已在该 provider"。
+  - `GET /api/v1/libraries/:libraryId/storage-distribution?nodeId=N`：默认按 provider 统计子树内去重后的存储对象数与字节数，供迁移使用。节点属性通过 `groupBy=bucket` 按实际 provider 和桶读取逻辑文件分布，详见[存储分布契约](../architecture/storage-migration-design.md#节点的存储分布)。
   - 鉴权语义：actor 与任务 actor 不一致 / 任务不存在统一 `404`（防 task_id 枚举）；已终态任务再取消返回 `409`。
   - 数据库迁移脚本：`docs/schema/2026-05-09-migration-tasks.sql`；设计详见 `docs/architecture/storage-migration-design.md`。
 - CLI `of` 命令域及其 `--json`、`--dry-run` 契约
@@ -190,7 +191,9 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
 
 ## 内部节点复制补充（2026-09-10）
 
-新增 `POST /api/v1/nodes/:nodeId/copy`，支持同库文件、显式递归目录、独立对象、`error|auto_rename` 和完整 dry-run；CLI 同步 `fs cp`。请求、响应及提交不明处理见 [复制契约](../architecture/node-copy-contract.md)。
+`POST /api/v1/nodes/:nodeId/copy` 支持同库和跨库文件、显式递归目录、独立对象、`error|auto_rename` 及完整 dry-run。可选 `targetLibraryId` 指定目标库，复制前验证源库和目标库的访问权限。请求、响应及提交不明处理见 [复制契约](../architecture/node-copy-contract.md)。
+
+复制请求可携带 `operationId` 登记可核对的后台任务，读取 `GET /api/v1/copy-tasks` 或 `/copy-tasks/:operationId` 获得实际传输进度与同事务回执。
 
 ## 条件批量改名补充（2026-09-22）
 

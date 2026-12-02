@@ -67,7 +67,7 @@ GET    /api/v1/migration/tasks?libraryId=N           列举任务
 GET    /api/v1/migration/tasks/:id                   单任务详情
 POST   /api/v1/migration/tasks/:id/cancel            取消任务（支持 ?dryRun=true）
 GET    /api/v1/migration/tasks/:id/items             子项列表（调试用）
-GET    /api/v1/libraries/:libraryId/storage-distribution?nodeId=N  按 provider 分布
+GET    /api/v1/libraries/:libraryId/storage-distribution?nodeId=N[&groupBy=provider|bucket]
 ```
 
 错误语义：404 actor 不一致 / 任务不存在（统一防 task_id 枚举）；409 已终态不能取消；400 参数错误。
@@ -75,6 +75,15 @@ GET    /api/v1/libraries/:libraryId/storage-distribution?nodeId=N  按 provider 
 `?dryRun=true` 行为：
 - 入队 dry-run：跑完所有校验和枚举，返回 `{plannedObjects, plannedBytes, targetProvider, targetBucket, storageObjectIds}`，不落库
 - 取消 dry-run：仅校验任务可取消（actor + 非终态），不真正落库
+
+## 节点的存储分布
+
+两个分组都校验资料库读取及解锁权限，只查询有效节点和数据库记录。起点可以是文件或目录，已回收的子树不参与统计。存储暂时断连时仍可查询记录。
+
+- 默认 `groupBy=provider` 用于迁移。响应为 `byProvider: [{provider, file_count, total_bytes}]`。这里的数量和大小都按独立存储对象去重。两个文件共用一个对象时只计一次。
+- `groupBy=bucket` 用于属性。响应为 `byBucket: [{provider, bucket, fileCount, totalBytes, unknownSizeFileCount}]`。同一对象的多个文件引用分别计数，大小使用文件记录。每组的 `totalBytes` 仅累加已知大小，`unknownSizeFileCount` 给出缺失大小的文件数。零字节文件的大小已知。
+- 缺失的 provider 或 bucket 返回空字符串。文件缺少绑定时仍计入统计。空目录返回 `byBucket: []`，不存在、已回收或属于其他库的起点在此分组下返回 404。该接口不探测文件是否在线。
+- 单个文件的节点详情中，已知大小返回数值（含 `fileSize: 0`），缺少有效大小记录则省略该字段。详情保留旧版的桶名回填行为。若桶名来自当前 provider 配置，详情会标记 `storageBucketInferred: true`，属性界面据此区分历史记录与当前配置。
 
 ## 共享对象处理
 
@@ -92,7 +101,7 @@ of storage migrate --library-id N --node-id N --target-provider X [--dry-run] [-
 of storage migration ls [--library-id N] [--status running,pending] [--limit N] [--json]
 of storage migration status --task-id T [--items] [--json]
 of storage migration cancel --task-id T [--dry-run] [--json]
-of storage distribution --library-id N --node-id N [--json]
+of storage distribution --library-id N --node-id N [--group-by provider|bucket] [--json]
 ```
 
 Web UI：

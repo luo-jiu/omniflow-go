@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	domain "omniflow-go/internal/domain/uploadsession"
@@ -79,6 +80,21 @@ func (r *UploadSessionRepository) Create(ctx context.Context, input CreateInput)
 	}
 
 	q := r.query(ctx)
+	// 固定父节点的归属直到会话提交；跨库移动会在自己的行锁下检查 pending 会话。
+	if input.ParentID != 0 {
+		var parent pgmodel.Node
+		err := r.dbWithContext(ctx).Unscoped().Select("id", "library_id", "deleted_at", "node_type").Where("id = ?", input.ParentID).Clauses(clause.Locking{Strength: "SHARE"}).Take(&parent).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			if input.StrictParent {
+				return domain.UploadSession{}, ErrNotFound
+			}
+		case err != nil:
+			return domain.UploadSession{}, mapDBError(err)
+		case parent.LibraryID != int64(input.LibraryID) || input.StrictParent && (parent.DeletedAt.Valid || parent.NodeType != 0):
+			return domain.UploadSession{}, ErrNotFound
+		}
+	}
 	if err := q.UploadSession.WithContext(ctx).Create(row); err != nil {
 		return domain.UploadSession{}, mapDBError(err)
 	}

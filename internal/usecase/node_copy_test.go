@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -75,19 +76,19 @@ func newCopyTest(t *testing.T) (*NodeUseCase, sqlmock.Sqlmock, *copyTestStore) {
 	return NewNodeUseCase(repository.NewNodeRepository(gdb), repository.NewTransactor(gdb), nil, nil, registry), mock, store
 }
 
-func copyNodeRows(id, parent int, file bool) *sqlmock.Rows {
+func copyNodeRows(id, parent, library int, file bool) *sqlmock.Rows {
 	kind := 0
 	if file {
 		kind = 1
 	}
-	return sqlmock.NewRows([]string{"id", "parent_id", "library_id", "node_type", "name", "ext"}).AddRow(id, parent, 3, kind, "sample", "txt")
+	return sqlmock.NewRows([]string{"id", "parent_id", "library_id", "node_type", "name", "ext"}).AddRow(id, parent, library, kind, "sample", "txt")
 }
 func expectCopyView(mock sqlmock.Sqlmock, id, parent int, file bool) {
-	expectCopyViewSize(mock, id, parent, file, 5)
+	expectCopyViewInLibrary(mock, id, parent, 3, file, 5)
 }
-func expectCopyViewSize(mock sqlmock.Sqlmock, id, parent int, file bool, size int64) {
+func expectCopyViewInLibrary(mock sqlmock.Sqlmock, id, parent, library int, file bool, size int64) {
 	for i := 0; i < 2; i++ {
-		mock.ExpectQuery(`SELECT .* FROM "nodes"`).WillReturnRows(copyNodeRows(id, parent, file))
+		mock.ExpectQuery(`SELECT .* FROM "nodes"`).WillReturnRows(copyNodeRows(id, parent, library, file))
 	}
 	if file {
 		mock.ExpectQuery(`SELECT .* FROM "node_files"`).WillReturnRows(sqlmock.NewRows([]string{"file_id", "storage_object_id", "file_size", "mime_type"}).AddRow(id, 5, size, "text/plain"))
@@ -100,13 +101,13 @@ func expectCopyPlan(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery(`WITH RECURSIVE`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10).AddRow(2))
 }
 func expectCopyCreate(mock sqlmock.Sqlmock, conflict bool) {
-	expectCopyCreateAt(mock, conflict, 20, 10, true)
+	expectCopyCreateAt(mock, conflict, 20, 10, 3, true)
 }
 
-func expectCopyCreateAt(mock sqlmock.Sqlmock, conflict bool, id, parent int, file bool) {
-	expectCopyView(mock, parent, 2, false)
-	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`SELECT .* FROM "nodes"`).WillReturnRows(copyNodeRows(parent, 2, false))
+func expectCopyCreateAt(mock sqlmock.Sqlmock, conflict bool, id, parent, library int, file bool) {
+	expectCopyViewInLibrary(mock, parent, 2, library, false, 0)
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WithArgs(fmt.Sprintf("nodes:name:%d:%d", library, parent)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT .* FROM "nodes"`).WillReturnRows(copyNodeRows(parent, 2, library, false))
 	mock.ExpectQuery(`SELECT .* FROM "nodes"`).WillReturnRows(sqlmock.NewRows([]string{"id", "sort_order"}))
 	count := 0
 	if conflict {
@@ -121,7 +122,7 @@ func expectCopyCreateAt(mock sqlmock.Sqlmock, conflict bool, id, parent int, fil
 		mock.ExpectQuery(`INSERT INTO "storage_objects"`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(6))
 		mock.ExpectQuery(`INSERT INTO "node_files"`).WillReturnRows(sqlmock.NewRows([]string{"file_id"}).AddRow(id))
 	}
-	expectCopyView(mock, id, parent, file)
+	expectCopyViewInLibrary(mock, id, parent, library, file, 5)
 }
 
 func TestCopyRecursiveDirectory(t *testing.T) {
@@ -133,8 +134,8 @@ func TestCopyRecursiveDirectory(t *testing.T) {
 		mock.ExpectQuery(`WITH RECURSIVE`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10))
 		// 单层枚举与元数据装配分别读取节点，实际子节点父 ID 为源目录。
 		expectCopyView(mock, 11, 9, true)
-		expectCopyCreateAt(mock, false, 20, 10, false)
-		expectCopyCreateAt(mock, false, 21, 20, true)
+		expectCopyCreateAt(mock, false, 20, 10, 3, false)
+		expectCopyCreateAt(mock, false, 21, 20, 3, true)
 		if dry {
 			mock.ExpectRollback()
 		} else {
@@ -269,7 +270,7 @@ func TestCopyByteLimitBeforeWrites(t *testing.T) {
 	size := maxCopyBytes + 1
 	store.statSize = &size
 	mock.ExpectBegin()
-	expectCopyViewSize(mock, 9, 2, true, size)
+	expectCopyViewInLibrary(mock, 9, 2, 3, true, size)
 	expectCopyView(mock, 10, 2, false)
 	mock.ExpectQuery(`WITH RECURSIVE`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(10))
 	mock.ExpectRollback()

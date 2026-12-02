@@ -34,7 +34,7 @@ func (u *ResourceMonitorUseCase) probeTargets(
 	defaultProvider string,
 ) []domain.ProbeTarget {
 	targets := make([]domain.ProbeTarget, 0, 4)
-	targets = append(targets, u.objectStorageProbeTargets(ctx, checkedAt, defaultProvider)...)
+	targets = append(targets, u.objectStorageProbeTargets(ctx, checkedAt, defaultProvider, nil)...)
 	targets = append(targets, u.runProbe(ctx, domain.ProbeTarget{
 		Key:       "postgres:primary",
 		Kind:      "postgres",
@@ -63,6 +63,7 @@ func (u *ResourceMonitorUseCase) objectStorageProbeTargets(
 	ctx context.Context,
 	checkedAt time.Time,
 	defaultProvider string,
+	include func(alias, bucket string) bool,
 ) []domain.ProbeTarget {
 	if u.registry == nil {
 		return nil
@@ -72,8 +73,10 @@ func (u *ResourceMonitorUseCase) objectStorageProbeTargets(
 		return nil
 	}
 	aliases := make([]string, 0, len(cfg.Providers))
-	for alias := range cfg.Providers {
-		aliases = append(aliases, alias)
+	for alias, provider := range cfg.Providers {
+		if include == nil || include(alias, strings.TrimSpace(provider.Bucket)) {
+			aliases = append(aliases, alias)
+		}
 	}
 	sort.Strings(aliases)
 
@@ -132,6 +135,10 @@ func (u *ResourceMonitorUseCase) objectStorageProbeTarget(
 		} else {
 			target.Error = "storage provider is not available"
 		}
+		return target
+	}
+	// 配置重载时客户端可能已指向新桶，旧桶保留未核实状态。
+	if store.Bucket() != target.Bucket {
 		return target
 	}
 	return u.runProbe(ctx, target, store.Probe)

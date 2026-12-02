@@ -2,7 +2,9 @@ package handler
 
 import (
 	"log/slog"
+	"net/http"
 	"strings"
+	"time"
 
 	"omniflow-go/internal/usecase"
 
@@ -132,13 +134,24 @@ func (h *NodeHandler) MoveNodesBatch(ctx *gin.Context) {
 		})
 	}
 
+	var targetLibraryID uint64
+	if req.TargetLibraryID != nil {
+		targetLibraryID = *req.TargetLibraryID
+	}
+	if targetLibraryID != 0 && targetLibraryID != req.LibraryID {
+		if err := http.NewResponseController(ctx.Writer).SetWriteDeadline(time.Now().Add(usecase.CrossLibraryMoveTimeout + 5*time.Second)); err != nil {
+			HandleUseCaseError(ctx, err)
+			return
+		}
+	}
 	result, err := h.nodeUseCase.MoveBatch(ctx.Request.Context(), usecase.MoveNodeBatchCommand{
-		Actor:        actorFromContext(ctx),
-		LibraryID:    req.LibraryID,
-		NewParentID:  req.NewParentID,
-		BeforeNodeID: req.BeforeNodeID,
-		Items:        items,
-		DryRun:       dryRun,
+		Actor:           actorFromContext(ctx),
+		LibraryID:       req.LibraryID,
+		TargetLibraryID: targetLibraryID,
+		NewParentID:     req.NewParentID,
+		BeforeNodeID:    req.BeforeNodeID,
+		Items:           items,
+		DryRun:          dryRun,
 	})
 	if err != nil {
 		HandleUseCaseError(ctx, err)

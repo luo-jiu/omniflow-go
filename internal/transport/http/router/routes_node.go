@@ -10,6 +10,8 @@ func registerNodeRoutes(api *gin.RouterGroup, nodeHandler *handler.NodeHandler) 
 	// 节点资源
 	api.POST("/nodes", nodeHandler.CreateNode)
 	api.POST("/nodes/:nodeId/copy", nodeHandler.CopyNode)
+	api.GET("/copy-tasks/:operationId", nodeHandler.GetCopyTask)
+	api.GET("/copy-tasks", nodeHandler.ListCopyTasks)
 	api.POST("/nodes/search", nodeHandler.SearchNodes)
 	api.POST("/nodes/metadata/query", nodeHandler.BrowseMetadata)
 	api.POST("/nodes/rename/batch/conditional", nodeHandler.RenameNodesConditional)
