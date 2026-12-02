@@ -59,16 +59,25 @@ func (a *App) runStorageMigrate(args []string) error {
 		return a.printJSON(result)
 	}
 	if dryRun {
-		a.printf("dry-run: would enqueue %d objects (%d bytes) to provider %s bucket %s\n",
-			result.PlannedObjects, result.PlannedBytes, result.TargetProvider, result.TargetBucket)
+		a.printMessage("output.migration.enqueue.preview", messageArgs{
+			"objects":  result.PlannedObjects,
+			"bytes":    result.PlannedBytes,
+			"provider": result.TargetProvider,
+			"bucket":   result.TargetBucket,
+		})
 		return nil
 	}
 	if result.Task == nil {
-		a.println("migration enqueued (no task returned)")
+		a.printMessage("output.migration.enqueue.noTask", nil)
 		return nil
 	}
-	a.printf("migration task enqueued: id=%s status=%s plannedObjects=%d plannedBytes=%d targetProvider=%s\n",
-		result.Task.ID, result.Task.Status, result.PlannedObjects, result.PlannedBytes, result.TargetProvider)
+	a.printMessage("output.migration.enqueue.succeeded", messageArgs{
+		"id":       result.Task.ID,
+		"status":   result.Task.Status,
+		"objects":  result.PlannedObjects,
+		"bytes":    result.PlannedBytes,
+		"provider": result.TargetProvider,
+	})
 	return nil
 }
 
@@ -108,7 +117,7 @@ func (a *App) runMigrationList(args []string) error {
 		return a.printJSON(result)
 	}
 	if len(result.Tasks) == 0 {
-		a.println("no migration tasks")
+		a.printMessage("output.migration.tasks.empty", nil)
 		return nil
 	}
 	for _, t := range result.Tasks {
@@ -172,19 +181,28 @@ func (a *App) runMigrationStatus(args []string) error {
 	}
 
 	t := taskResp.Task
-	a.printf("task %s\n  status:   %s\n  library:  %d\n  rootNode: %d\n  target:   %s\n",
-		t.ID, t.Status, t.LibraryID, t.RootNodeID, t.TargetProvider)
-	a.printf("  objects:  %d/%d (failed=%d skipped=%d)\n",
-		t.CompletedObjects, t.TotalObjects, t.FailedObjects, t.SkippedObjects)
-	a.printf("  bytes:    %d/%d\n", t.TransferredBytes, t.TotalBytes)
+	a.printMessage("output.migration.task.details", messageArgs{
+		"id":         t.ID,
+		"status":     t.Status,
+		"libraryID":  t.LibraryID,
+		"rootNodeID": t.RootNodeID,
+		"target":     t.TargetProvider,
+	})
+	a.printMessage("output.migration.task.objects", messageArgs{
+		"done":    t.CompletedObjects,
+		"total":   t.TotalObjects,
+		"failed":  t.FailedObjects,
+		"skipped": t.SkippedObjects,
+	})
+	a.printMessage("output.migration.task.bytes", messageArgs{"done": t.TransferredBytes, "total": t.TotalBytes})
 	if t.CurrentObjectKey != "" {
-		a.printf("  current:  %s\n", t.CurrentObjectKey)
+		a.printMessage("output.migration.task.current", messageArgs{"key": t.CurrentObjectKey})
 	}
 	if t.ErrorMessage != "" {
-		a.printf("  error:    %s\n", t.ErrorMessage)
+		a.printMessage("output.migration.task.error", messageArgs{"error": t.ErrorMessage})
 	}
 	if showItems {
-		a.println("\nitems:")
+		a.printMessage("output.migration.task.items", nil)
 		for _, it := range items {
 			a.printf("  #%d %-9s %d bytes  %s/%s -> %s  %s\n",
 				it.ID, it.Status, it.FileSize, it.SourceProvider, it.SourceBucket, it.TargetKey, it.ErrorMessage)
@@ -230,10 +248,10 @@ func (a *App) runMigrationCancel(args []string) error {
 		return a.printJSON(map[string]any{"taskId": taskID, "dryRun": dryRun, "canceled": !dryRun})
 	}
 	if dryRun {
-		a.printf("dry-run: task %s is cancellable\n", taskID)
+		a.printMessage("output.migration.cancel.preview", messageArgs{"id": taskID})
 		return nil
 	}
-	a.printf("task %s canceled\n", taskID)
+	a.printMessage("output.migration.cancel.succeeded", messageArgs{"id": taskID})
 	return nil
 }
 
@@ -282,7 +300,7 @@ func (a *App) runStorageDistribution(args []string) error {
 			return a.printJSON(dist)
 		}
 		if len(dist.ByBucket) == 0 {
-			a.println("no files under this node")
+			a.printMessage("output.storage.distribution.noFiles", nil)
 		}
 		for _, row := range dist.ByBucket {
 			provider, bucket := row.Provider, row.Bucket
@@ -305,7 +323,7 @@ func (a *App) runStorageDistribution(args []string) error {
 		return a.printJSON(dist)
 	}
 	if len(dist.ByProvider) == 0 {
-		a.println("no storage objects under this node")
+		a.printMessage("output.storage.distribution.noObjects", nil)
 		return nil
 	}
 	for _, e := range dist.ByProvider {

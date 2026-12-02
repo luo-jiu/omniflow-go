@@ -36,7 +36,7 @@ func (a *App) runBrowserMapList(args []string) error {
 		return a.printJSON(items)
 	}
 	if len(items) == 0 {
-		a.println("no browser file mappings")
+		a.printMessage("output.browserMap.empty", nil)
 		return nil
 	}
 	for _, item := range items {
@@ -81,7 +81,7 @@ func (a *App) runBrowserMapResolve(args []string) error {
 	if jsonOut {
 		return a.printJSON(item)
 	}
-	a.printf("resolved browser mapping: id=%d ext=.%s url=%s\n", item.ID, item.FileExt, item.SiteURL)
+	a.printMessage("output.browserMap.resolved", messageArgs{"id": item.ID, "extension": item.FileExt, "url": item.SiteURL})
 	return nil
 }
 
@@ -139,10 +139,10 @@ func (a *App) runBrowserMapCreate(args []string) error {
 		})
 	}
 	if dryRun {
-		a.printf("dry-run: browser mapping create validated: ext=.%s url=%s\n", item.FileExt, item.SiteURL)
+		a.printMessage("output.browserMap.create.preview", messageArgs{"extension": item.FileExt, "url": item.SiteURL})
 		return nil
 	}
-	a.printf("created browser mapping: id=%d ext=.%s url=%s\n", item.ID, item.FileExt, item.SiteURL)
+	a.printMessage("output.browserMap.create.succeeded", messageArgs{"id": item.ID, "extension": item.FileExt, "url": item.SiteURL})
 	return nil
 }
 
@@ -205,10 +205,10 @@ func (a *App) runBrowserMapUpdate(args []string) error {
 		})
 	}
 	if dryRun {
-		a.printf("dry-run: browser mapping update validated: id=%d ext=.%s url=%s\n", mappingID, item.FileExt, item.SiteURL)
+		a.printMessage("output.browserMap.update.preview", messageArgs{"id": mappingID, "extension": item.FileExt, "url": item.SiteURL})
 		return nil
 	}
-	a.printf("updated browser mapping: id=%d ext=.%s url=%s\n", item.ID, item.FileExt, item.SiteURL)
+	a.printMessage("output.browserMap.update.succeeded", messageArgs{"id": item.ID, "extension": item.FileExt, "url": item.SiteURL})
 	return nil
 }
 
@@ -254,10 +254,10 @@ func (a *App) runBrowserMapDelete(args []string) error {
 		return a.printJSON(result)
 	}
 	if dryRun {
-		a.printf("dry-run: browser mapping delete validated: id=%d\n", mappingID)
+		a.printMessage("output.browserMap.delete.preview", messageArgs{"id": mappingID})
 		return nil
 	}
-	a.printf("deleted browser mapping: id=%d\n", mappingID)
+	a.printMessage("output.browserMap.delete.succeeded", messageArgs{"id": mappingID})
 	return nil
 }
 

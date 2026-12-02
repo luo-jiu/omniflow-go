@@ -94,10 +94,15 @@ func (a *App) runFSMkdir(args []string) error {
 		})
 	}
 	if dryRun {
-		a.printf("dry-run: create directory request validated: name=%s library=%d parent=%d\n", created.Name, created.LibraryID, created.ParentID)
+		a.printMessage("output.fs.mkdir.preview", messageArgs{"name": created.Name, "libraryID": created.LibraryID, "parentID": created.ParentID})
 		return nil
 	}
-	a.printf("created directory: id=%d name=%s library=%d parent=%d\n", created.ID, created.Name, created.LibraryID, created.ParentID)
+	a.printMessage("output.fs.mkdir.succeeded", messageArgs{
+		"id":        created.ID,
+		"name":      created.Name,
+		"libraryID": created.LibraryID,
+		"parentID":  created.ParentID,
+	})
 	return nil
 }
 
@@ -158,10 +163,10 @@ func (a *App) runFSRename(args []string) error {
 		return a.printJSON(result)
 	}
 	if dryRun {
-		a.printf("dry-run: rename request validated: id=%d name=%s\n", nodeID, name)
+		a.printMessage("output.fs.rename.preview", messageArgs{"id": nodeID, "name": name})
 		return nil
 	}
-	a.printf("renamed node: id=%d name=%s\n", nodeID, name)
+	a.printMessage("output.fs.rename.succeeded", messageArgs{"id": nodeID, "name": name})
 	return nil
 }
 
@@ -265,10 +270,10 @@ func (a *App) runFSConfigure(args []string) error {
 		return a.printJSON(result)
 	}
 	if dryRun {
-		a.printf("dry-run: configure request validated: id=%d\n", nodeID)
+		a.printMessage("output.fs.configure.preview", messageArgs{"id": nodeID})
 		return nil
 	}
-	a.printf("configured node: id=%d\n", nodeID)
+	a.printMessage("output.fs.configure.succeeded", messageArgs{"id": nodeID})
 	return nil
 }
 
@@ -379,7 +384,7 @@ func (a *App) runFSMove(args []string) error {
 	}
 
 	if targetLibraryID != libraryID && (moved.MovedCount != 1 || len(moved.MovedNodeIDs) != 1 || moved.MovedNodeIDs[0] != nodeID || !slices.Contains(moved.TransferredNodeIDs, nodeID)) {
-		return errors.New("移动回执无法确认，请检查源目录和目标目录")
+		return cliMessageError{key: "error.moveReceiptUnknown", legacyLang: zhCN}
 	}
 	result := map[string]any{
 		"movedCount": moved.MovedCount, "movedNodeIds": moved.MovedNodeIDs, "affectedParentIds": moved.AffectedParentIDs,
@@ -401,10 +406,10 @@ func (a *App) runFSMove(args []string) error {
 		return a.printJSON(result)
 	}
 	if dryRun {
-		a.printf("dry-run: move request validated: id=%d library=%d new_parent=%d before=%d\n", nodeID, libraryID, newParentID, beforeNodeID)
+		a.printMessage("output.fs.move.preview", messageArgs{"id": nodeID, "libraryID": libraryID, "parentID": newParentID, "beforeID": beforeNodeID})
 		return nil
 	}
-	a.printf("moved node: id=%d library=%d new_parent=%d before=%d\n", nodeID, libraryID, newParentID, beforeNodeID)
+	a.printMessage("output.fs.move.succeeded", messageArgs{"id": nodeID, "libraryID": libraryID, "parentID": newParentID, "beforeID": beforeNodeID})
 	return nil
 }
 
@@ -472,17 +477,17 @@ func (a *App) runFSRemove(args []string) error {
 	}
 	if dryRun {
 		if ok {
-			a.printf("dry-run: recycle request validated: id=%d library=%d\n", nodeID, libraryID)
+			a.printMessage("output.trash.move.preview", messageArgs{"id": nodeID, "libraryID": libraryID})
 			return nil
 		}
-		a.printf("dry-run: recycle request validated but no change: id=%d library=%d\n", nodeID, libraryID)
+		a.printMessage("output.trash.move.previewUnchanged", messageArgs{"id": nodeID, "libraryID": libraryID})
 		return nil
 	}
 	if ok {
-		a.printf("moved node tree to recycle bin: id=%d library=%d\n", nodeID, libraryID)
+		a.printMessage("output.trash.move.succeeded", messageArgs{"id": nodeID, "libraryID": libraryID})
 		return nil
 	}
-	a.printf("node tree was not moved to recycle bin: id=%d library=%d\n", nodeID, libraryID)
+	a.printMessage("output.trash.move.unchanged", messageArgs{"id": nodeID, "libraryID": libraryID})
 	return nil
 }
 
@@ -521,7 +526,7 @@ func (a *App) runFSRecycleList(args []string) error {
 		return a.printJSON(items)
 	}
 	if len(items) == 0 {
-		a.println("(empty)")
+		a.printMessage("output.list.empty", nil)
 		return nil
 	}
 
@@ -595,17 +600,17 @@ func (a *App) runFSRecycleClear(args []string) error {
 	}
 	if dryRun {
 		if clearedCount > 0 {
-			a.printf("dry-run: clear recycle bin request validated: library=%d cleared=%d\n", libraryID, clearedCount)
+			a.printMessage("output.trash.clear.preview", messageArgs{"libraryID": libraryID, "count": clearedCount})
 			return nil
 		}
-		a.printf("dry-run: clear recycle bin request validated but no change: library=%d\n", libraryID)
+		a.printMessage("output.trash.clear.previewUnchanged", messageArgs{"libraryID": libraryID})
 		return nil
 	}
 	if clearedCount > 0 {
-		a.printf("cleared recycle bin: library=%d cleared=%d\n", libraryID, clearedCount)
+		a.printMessage("output.trash.clear.succeeded", messageArgs{"libraryID": libraryID, "count": clearedCount})
 		return nil
 	}
-	a.printf("recycle bin already empty: library=%d\n", libraryID)
+	a.printMessage("output.trash.clear.unchanged", messageArgs{"libraryID": libraryID})
 	return nil
 }
 
@@ -658,17 +663,17 @@ func (a *App) runFSRecycleRestore(args []string) error {
 	}
 	if dryRun {
 		if ok {
-			a.printf("dry-run: restore request validated: id=%d library=%d\n", nodeID, libraryID)
+			a.printMessage("output.trash.restore.preview", messageArgs{"id": nodeID, "libraryID": libraryID})
 			return nil
 		}
-		a.printf("dry-run: restore request validated but no change: id=%d library=%d\n", nodeID, libraryID)
+		a.printMessage("output.trash.restore.previewUnchanged", messageArgs{"id": nodeID, "libraryID": libraryID})
 		return nil
 	}
 	if ok {
-		a.printf("restored node tree from recycle bin: id=%d library=%d\n", nodeID, libraryID)
+		a.printMessage("output.trash.restore.succeeded", messageArgs{"id": nodeID, "libraryID": libraryID})
 		return nil
 	}
-	a.printf("node tree was not restored: id=%d library=%d\n", nodeID, libraryID)
+	a.printMessage("output.trash.restore.unchanged", messageArgs{"id": nodeID, "libraryID": libraryID})
 	return nil
 }
 
@@ -721,17 +726,17 @@ func (a *App) runFSRecycleHardDelete(args []string) error {
 	}
 	if dryRun {
 		if ok {
-			a.printf("dry-run: hard-delete request validated: id=%d library=%d\n", nodeID, libraryID)
+			a.printMessage("output.trash.delete.preview", messageArgs{"id": nodeID, "libraryID": libraryID})
 			return nil
 		}
-		a.printf("dry-run: hard-delete request validated but no change: id=%d library=%d\n", nodeID, libraryID)
+		a.printMessage("output.trash.delete.previewUnchanged", messageArgs{"id": nodeID, "libraryID": libraryID})
 		return nil
 	}
 	if ok {
-		a.printf("hard deleted node tree from recycle bin: id=%d library=%d\n", nodeID, libraryID)
+		a.printMessage("output.trash.delete.succeeded", messageArgs{"id": nodeID, "libraryID": libraryID})
 		return nil
 	}
-	a.printf("node tree was not hard deleted: id=%d library=%d\n", nodeID, libraryID)
+	a.printMessage("output.trash.delete.unchanged", messageArgs{"id": nodeID, "libraryID": libraryID})
 	return nil
 }
 
@@ -781,23 +786,21 @@ func (a *App) runFSArchiveBatchSetBuiltInType(args []string) error {
 	}
 
 	if dryRun {
-		a.printf(
-			"dry-run: archive batch set validated: nodeId=%d updatedCount=%d dirChildren=%d builtInType=%s\n",
-			result.NodeID,
-			result.UpdatedCount,
-			result.DirChildren,
-			result.BuiltInType,
-		)
+		a.printMessage("output.fs.archive.preview", messageArgs{
+			"nodeID":      result.NodeID,
+			"updated":     result.UpdatedCount,
+			"directories": result.DirChildren,
+			"type":        result.BuiltInType,
+		})
 		return nil
 	}
 
-	a.printf(
-		"archive batch set completed: nodeId=%d updatedCount=%d dirChildren=%d builtInType=%s\n",
-		result.NodeID,
-		result.UpdatedCount,
-		result.DirChildren,
-		result.BuiltInType,
-	)
+	a.printMessage("output.fs.archive.succeeded", messageArgs{
+		"nodeID":      result.NodeID,
+		"updated":     result.UpdatedCount,
+		"directories": result.DirChildren,
+		"type":        result.BuiltInType,
+	})
 	return nil
 }
 
@@ -844,15 +847,14 @@ func (a *App) runFSPathResolve(args []string) error {
 		return a.printJSON(result)
 	}
 
-	a.printf(
-		"resolved path: path=%s node_id=%d type=%s name=%s parent=%d library=%d\n",
-		canonicalPath,
-		resolvedNode.ID,
-		resolvedNode.Type,
-		resolvedNode.Name,
-		resolvedNode.ParentID,
-		resolvedNode.LibraryID,
-	)
+	a.printMessage("output.fs.path.resolved", messageArgs{
+		"path":      canonicalPath,
+		"nodeID":    resolvedNode.ID,
+		"type":      resolvedNode.Type,
+		"name":      resolvedNode.Name,
+		"parentID":  resolvedNode.ParentID,
+		"libraryID": resolvedNode.LibraryID,
+	})
 	return nil
 }
 
@@ -952,7 +954,7 @@ func (a *App) runFSList(args []string) error {
 	}
 
 	if len(items) == 0 {
-		a.println("(empty)")
+		a.printMessage("output.list.empty", nil)
 		return nil
 	}
 	for _, item := range items {
@@ -1016,7 +1018,7 @@ func (a *App) runFSSearch(args []string) error {
 	}
 
 	if len(items) == 0 {
-		a.println("(empty)")
+		a.printMessage("output.list.empty", nil)
 		return nil
 	}
 	for _, item := range items {

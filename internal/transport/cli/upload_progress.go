@@ -14,6 +14,7 @@ type uploadProgressPrinter struct {
 	out        io.Writer
 	totalBytes int64
 	startedAt  time.Time
+	locale     cliLocale
 
 	mu         sync.Mutex
 	uploaded   int64
@@ -21,11 +22,12 @@ type uploadProgressPrinter struct {
 	finished   bool
 }
 
-func newUploadProgressPrinter(out io.Writer, totalBytes int64) *uploadProgressPrinter {
+func newUploadProgressPrinter(out io.Writer, totalBytes int64, locale cliLocale) *uploadProgressPrinter {
 	return &uploadProgressPrinter{
 		out:        out,
 		totalBytes: totalBytes,
 		startedAt:  time.Now(),
+		locale:     locale,
 	}
 }
 
@@ -85,15 +87,13 @@ func (p *uploadProgressPrinter) render(_ bool) {
 	if elapsed > 0 {
 		speed = float64(p.uploaded) / elapsed
 	}
-	fmt.Fprintf(
-		p.out,
-		"\ruploading: [%s] %5.1f%% %s/%s %s/s",
-		string(bar),
-		pct,
-		humanizeBytes(p.uploaded),
-		humanizeBytes(p.totalBytes),
-		humanizeBytes(int64(speed)),
-	)
+	fmt.Fprint(p.out, "\r", p.locale.text("output.upload.progress", messageArgs{
+		"bar":      string(bar),
+		"percent":  fmt.Sprintf("%5.1f%%", pct),
+		"uploaded": humanizeBytes(p.uploaded),
+		"total":    humanizeBytes(p.totalBytes),
+		"speed":    humanizeBytes(int64(speed)),
+	}))
 }
 
 func humanizeBytes(n int64) string {

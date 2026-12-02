@@ -18,6 +18,8 @@
 
 `of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json` 对明确旧值快照批量改名；文件为 items 数组。提交不明时使用 `of fs rename-status --library-id 3 --operation-id <uuid> --json` 查询持久回执，不能把 not_found 当作无在途操作。详见 [条件批量改名](../../docs/architecture/node-conditional-rename.md)。
 
+批量改名的人读错误以当前语言显示阶段和重试提示，并给出操作 ID 及 API 返回的请求编号。`--json` 保留原有失败诊断，方便按既有格式处理。
+
 `of tag ls` 可用 `--node-id` 或 `--path` 查看一个文件或目录的标签名称和属性。`of fs tags` 查询直接绑定的 ID，`of fs tags-update` 按 ID 增删绑定并支持 `--dry-run`。这两个命令要求 `--library-id`，并在 `--node-id` 和 `--path` 中选一项。路径采用库中显示的完整文件名。见[节点标签增量契约](../../docs/architecture/node-tag-delta.md)。
 
 只读资料库目录查询使用 `of fs browse`，支持 `--mode root|children|search|node`、`--node-id`、`--parent-id`、`--ancestor-id`、`--keyword`、`--node-type`、`--tag-ids`、`--tag-match-mode`、`--include-covers`、`--limit`、`--cursor`、`--base-url` 和 `--json`。必须传 `--library-id`；详情见 [元数据查询契约](../../docs/architecture/node-metadata-query.md)。不修改原 `fs ls/search` 行为。
@@ -103,10 +105,12 @@ of fs configure --node-id 123 --built-in-type COMIC --archive-mode 1 \
 
 ## 4. 错误与退出码约定
 
+`OMNIFLOW_LANG=zh-CN` 或 `OMNIFLOW_LANG=en-US` 可临时指定 CLI 语言。CLI 在启动时依次读取 `OMNIFLOW_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` 的首个非空值。帮助、操作摘要和已知业务提示从随二进制打包的目录读取。脚本应使用 `--json`，其字段、失败诊断和退出码沿用既有契约。原始文件和命令示例保持原样。见 [后端国际化规范](../../docs/architecture/internationalization.md#3-cli-语言与输出边界)。
+
 - 成功退出码：`0`
 - 失败退出码：`1`
 - 错误输出统一写入 stderr，格式：`error: <message>`
-- API 错误保留后端 message/code，避免 CLI 私自改写语义。
+- 人读 API 错误保留操作阶段、操作 ID、业务码、HTTP 状态和可用的请求 ID。未知原因保留原始服务端诊断。启用 `--json` 时，stderr 继续使用原有 API message/code 和错误格式。
 - 命令不接受未声明的位置参数，出现多余参数应直接失败。
 - `of auth status` 在未登录态会返回非零退出码，便于脚本判断。
 

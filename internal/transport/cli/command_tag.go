@@ -8,33 +8,78 @@ import (
 )
 
 func (a *App) buildTagCommands() *command {
-	group := &command{Name: "tag", Summary: "资料库标签管理与分页搜索", Usage: "of tag <ls|badges|create|update|rm> [flags]", Children: map[string]*command{}}
-	for _, action := range []string{"ls", "badges", "create", "update", "rm"} {
-		action := action
-		flags := []string{"--library-id <id> required library scope", "--base-url <url> API base URL", "--json JSON output"}
+	group := &command{
+		Name:     "tag",
+		Summary:  "help.tag.summary",
+		Usage:    "of tag <ls|badges|create|update|rm> [flags]",
+		Children: map[string]*command{},
+	}
+	summaries := map[string]messageKey{
+		"ls":     "help.tag.ls.summary",
+		"badges": "help.tag.badges.summary",
+		"create": "help.tag.create.summary",
+		"update": "help.tag.update.summary",
+		"rm":     "help.tag.rm.summary",
+	}
+	for action, summary := range summaries {
+		flags := []commandFlag{
+			{"--library-id <id>", "help.flag.requiredLibraryID"},
+			{"--base-url <url>", "help.flag.baseURL"},
+			{"--json", "help.flag.json"},
+		}
 		usage := "of tag " + action + " --library-id <id>"
 		switch action {
 		case "ls":
 			usage += " [--node-id <id>|--path </目录/文件>]"
-			flags = append(flags, "--path <path> direct file or folder tags by display path (exclusive with --node-id)")
-			flags = append(flags, "--keyword <text> literal name search", "--dimension <text> optional category", "--limit <n> page size, 1..100", "--cursor <value> nextCursor from previous page", "--ids <ids> at most 100 comma-separated IDs", "--node-id <id> direct node tags", "--enabled <0|1> optional status filter")
-			flags = append(flags, "--usage <content|file_label> filter by usage", "--presets-only list materialized file label presets")
+			flags = append(flags,
+				commandFlag{"--path <path>", "help.flag.tagsPath"},
+				commandFlag{"--keyword <text>", "help.flag.tagKeyword"},
+				commandFlag{"--dimension <text>", "help.flag.dimension"},
+				commandFlag{"--limit <n>", "help.flag.pageSizeRange"},
+				commandFlag{"--cursor <value>", "help.flag.nextCursor"},
+				commandFlag{"--ids <ids>", "help.flag.ids"},
+				commandFlag{"--node-id <id>", "help.flag.tagsNodeID"},
+				commandFlag{"--enabled <0|1>", "help.flag.optionalStatusFilter"},
+				commandFlag{"--usage <content|file_label>", "help.flag.filterTagUsage"},
+				commandFlag{"--presets-only", "help.flag.presetsOnly"},
+			)
 		case "badges":
-			flags = append(flags, "--node-ids <ids> 1..100 comma-separated node IDs")
+			flags = append(flags, commandFlag{"--node-ids <ids>", "help.flag.nodeIDs"})
 			usage += " --node-ids <ids>"
 		case "create", "update":
-			flags = append(flags, "--name <text> name (required for create)", "--dimension <text> optional category", "--color <hex> tag color", "--text-color <hex> text color (empty clears)", "--description <text> description", "--sort-order <n> display order", "--enabled <0|1> status", "--dry-run validate without committing")
+			flags = append(flags,
+				commandFlag{"--name <text>", "help.flag.tagName"},
+				commandFlag{"--dimension <text>", "help.flag.dimension"},
+				commandFlag{"--color <hex>", "help.flag.tagColor"},
+				commandFlag{"--text-color <hex>", "help.flag.tagTextColor"},
+				commandFlag{"--description <text>", "help.flag.description"},
+				commandFlag{"--sort-order <n>", "help.flag.sortOrder"},
+				commandFlag{"--enabled <0|1>", "help.flag.enabled"},
+				commandFlag{"--dry-run", "help.flag.dryRun"},
+			)
 			if action == "update" {
-				flags = append(flags, "--id <id> required tag ID")
+				flags = append(flags, commandFlag{"--id <id>", "help.flag.requiredTagID"})
 				usage += " --id <id>"
 			} else {
-				flags = append(flags, "--usage <content|file_label> tag usage", "--preset-key <key> stable file label preset")
+				flags = append(flags,
+					commandFlag{"--usage <content|file_label>", "help.flag.tagUsage"},
+					commandFlag{"--preset-key <key>", "help.flag.presetKey"},
+				)
 			}
 		case "rm":
-			flags = append(flags, "--id <id> required tag ID", "--dry-run validate without committing")
+			flags = append(flags,
+				commandFlag{"--id <id>", "help.flag.requiredTagID"},
+				commandFlag{"--dry-run", "help.flag.dryRun"},
+			)
 			usage += " --id <id>"
 		}
-		group.Children[action] = &command{Name: action, Summary: map[string]string{"ls": "搜索一页标签", "badges": "批量读取节点文件标签", "create": "创建库标签", "update": "修改指定标签字段", "rm": "删除库标签"}[action], Usage: usage + " [flags]", Flags: flags, Run: func(args []string) error { return a.runTag(args, action) }}
+		group.Children[action] = &command{
+			Name:    action,
+			Summary: summary,
+			Usage:   usage + " [flags]",
+			Flags:   flags,
+			Run:     func(args []string) error { return a.runTag(args, action) },
+		}
 	}
 	group.Children["ls"].Examples = []string{"of tag ls --library-id 3 --keyword 日语 --limit 20 --json",
 		"of tag ls --library-id 3 --path '/测试/测试说明.md' --usage file_label --json"}
@@ -209,10 +254,10 @@ func (a *App) runTag(args []string, action string) error {
 			}
 		}
 		if out["hasMore"] == true {
-			a.printf("next cursor: %v\n", out["nextCursor"])
+			a.printMessage("output.list.nextCursor", messageArgs{"cursor": out["nextCursor"]})
 		}
 		return nil
 	}
-	a.printf("tag %s: library=%d dry_run=%t\n", action, libraryID, dryRun)
+	a.printMessage("output.tag.mutation.result", messageArgs{"action": action, "libraryID": libraryID, "dryRun": dryRun})
 	return nil
 }

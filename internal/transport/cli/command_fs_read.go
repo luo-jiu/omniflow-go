@@ -92,8 +92,7 @@ func (c *Client) readTextFile(ctx context.Context, libraryID, nodeID uint64) ([]
 	if resp.StatusCode != http.StatusOK {
 		var envelope apiEnvelope
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&envelope)
-		return nil, &APIError{StatusCode: resp.StatusCode, Code: envelope.Code, Message: envelope.Message,
-			RequestID: envelope.RequestID}
+		return nil, envelope.apiError(resp.StatusCode)
 	}
 	if resp.ContentLength > maxCLITextBytes {
 		return nil, errors.New("content exceeds 8 MiB")

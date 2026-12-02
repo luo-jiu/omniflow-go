@@ -30,6 +30,7 @@ type APIError struct {
 	Code       string
 	Message    string
 	RequestID  string
+	Reason     string
 }
 
 func (e *APIError) Error() string {
@@ -48,6 +49,20 @@ type apiEnvelope struct {
 	Message   string          `json:"message"`
 	Data      json.RawMessage `json:"data"`
 	RequestID string          `json:"request_id"`
+	Reason    json.RawMessage `json:"reason"`
+}
+
+func (e apiEnvelope) apiError(status int) *APIError {
+	var reason string
+	// 可选字段格式异常时仍保留旧服务端的诊断字段。
+	_ = json.Unmarshal(e.Reason, &reason)
+	return &APIError{
+		StatusCode: status,
+		Code:       e.Code,
+		Message:    e.Message,
+		RequestID:  e.RequestID,
+		Reason:     reason,
+	}
 }
 
 type apiDryRunEnvelope struct {
@@ -1073,7 +1088,7 @@ func (c *Client) BucketDistribution(ctx context.Context, libraryID, nodeID int64
 		return out, err
 	}
 	if out.ByBucket == nil {
-		return out, fmt.Errorf("服务器未返回按存储桶统计的文件分布")
+		return out, cliMessageError{key: "error.bucketGroupingUnavailable", legacyLang: zhCN}
 	}
 	return out, nil
 }
@@ -1197,12 +1212,7 @@ func (c *Client) doJSON(
 	}
 
 	if resp.StatusCode >= http.StatusBadRequest || envelope.Code != successCode {
-		return &APIError{
-			StatusCode: resp.StatusCode,
-			Code:       envelope.Code,
-			Message:    envelope.Message,
-			RequestID:  envelope.RequestID,
-		}
+		return envelope.apiError(resp.StatusCode)
 	}
 
 	if out == nil || len(envelope.Data) == 0 || string(envelope.Data) == "null" {

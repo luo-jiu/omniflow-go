@@ -1,5 +1,7 @@
 # CLI 开发计划与进度台账
 
+B0 已接入双语帮助、主要操作摘要和业务失败提示。异步复制与上传保留错误阶段、操作 ID 及可用的请求 ID。未知原因显示通用操作提示并保留诊断。命令语法、`--json`、`fs read` 原文及退出码按既有契约。按 [后端国际化规范](../architecture/internationalization.md) 维护两套嵌入式消息目录。
+
 `lib tree-revision` 可以查看指定资料库的目录和标签变更版本，方便核对 CLI 写入后桌面端的刷新。
 
 `fs browse --include-covers --json` 可查看内置目录的有序 `coverNodeIds`。见 [节点元数据查询契约](../architecture/node-metadata-query.md)。

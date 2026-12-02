@@ -9,6 +9,9 @@ import (
 	domainnode "omniflow-go/internal/domain/node"
 )
 
+// ErrNodeNameConflict 表示同一目录的节点显示名称冲突。
+var ErrNodeNameConflict = &clientMessageError{cause: ErrConflict, message: "同一目录下已存在同名节点"}
+
 // NodeNameConflictPolicy 定义创建节点遇到同级重名时的处理策略。
 type NodeNameConflictPolicy string
 

@@ -63,6 +63,8 @@
 
 ### 3.3 帮助系统（渐进披露）
 
+命令摘要和选项说明使用语义键，在 `internal/transport/cli/locales/` 中同步维护所有已支持语言。使用 `{{.fileName}}` 这类具名参数保留原始输入。命令用法和示例保留原样。按[国际化交付规则](internationalization.md#功能与翻译同步交付)运行 CLI 测试，并用各语言核对改动的入口。
+
 - `of help <domain>`：看子命令
 - `of help <domain> <command>`：看 usage + flags
 - `of help <domain> <command> --examples`：看完整示例

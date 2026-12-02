@@ -87,7 +87,7 @@ func (a *App) runUploadFile(args []string) error {
 		StorageProvider: strings.TrimSpace(storageProvider),
 	})
 	if err != nil {
-		return fmt.Errorf("upload init: %w", err)
+		return cliMessageError{key: "error.uploadInit", cause: err}
 	}
 
 	uploadID := initRes.UploadID
@@ -117,7 +117,7 @@ func (a *App) runUploadFile(args []string) error {
 	// 进度反馈：JSON 模式下静默（stdout 留给结构化结果）；否则每完成一个 part 在 stderr 用 \r 原地刷新。
 	var progress *uploadProgressPrinter
 	if !jsonOut {
-		progress = newUploadProgressPrinter(a.stderr, stat.Size())
+		progress = newUploadProgressPrinter(a.stderr, stat.Size(), a.locale)
 	}
 
 	collectedEtags, err := a.uploadAllParts(ctx, client, filePath, initRes, contentType, progress)
@@ -157,26 +157,31 @@ func (a *App) runUploadFile(args []string) error {
 				node = *status.Node
 				err = nil
 			} else {
-				return fmt.Errorf(
-					"upload complete outcome is uncertain (clientOperationId=%s): %w",
-					completeReq.ClientOperationID,
-					err,
-				)
+				return cliMessageError{
+					key:   "error.uploadCompleteUncertain",
+					args:  messageArgs{"operationID": completeReq.ClientOperationID},
+					cause: err,
+				}
 			}
 		}
 	}
 	if err != nil {
 		doAbort()
-		return fmt.Errorf("upload complete: %w", err)
+		return cliMessageError{key: "error.uploadComplete", cause: err}
 	}
 
 	if jsonOut {
 		return a.printJSON(node)
 	}
-	a.printf(
-		"uploaded: id=%d name=%s library=%d parent=%d size=%d mode=%s parts=%d\n",
-		node.ID, node.Name, node.LibraryID, node.ParentID, node.FileSize, initRes.Mode, initRes.TotalParts,
-	)
+	a.printMessage("output.upload.succeeded", messageArgs{
+		"id":        node.ID,
+		"name":      node.Name,
+		"libraryID": node.LibraryID,
+		"parentID":  node.ParentID,
+		"size":      node.FileSize,
+		"mode":      initRes.Mode,
+		"parts":     initRes.TotalParts,
+	})
 	return nil
 }
 
@@ -228,7 +233,7 @@ func (a *App) uploadAllParts(
 			PartNumbers: batchNumbers,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("sign upload parts: %w", err)
+			return nil, cliMessageError{key: "error.uploadSign", cause: err}
 		}
 
 		signedURL := make(map[int]string, len(signRes.Parts))

@@ -37,6 +37,26 @@ func (c *Client) RenameBatchStatus(ctx context.Context, libraryID uint64, operat
 	return out, err
 }
 
+type renameBatchWriteError struct {
+	cause       error
+	operationID string
+	dryRun      bool
+}
+
+func (e renameBatchWriteError) Error() string {
+	return fmt.Sprintf("%v (operationId=%s; query fs rename-status before retrying)", e.cause, e.operationID)
+}
+
+func (e renameBatchWriteError) Unwrap() error { return e.cause }
+
+func (e renameBatchWriteError) localized(locale cliLocale) string {
+	return locale.text("error.renameBatch", messageArgs{
+		"detail":      locale.errorText(e.cause),
+		"operationID": e.operationID,
+		"dryRun":      e.dryRun,
+	})
+}
+
 func (a *App) runFSRenameBatch(args []string) error  { return a.runRenameBatchCommand(args, true) }
 func (a *App) runFSRenameStatus(args []string) error { return a.runRenameBatchCommand(args, false) }
 
@@ -88,7 +108,7 @@ func (a *App) runRenameBatchCommand(args []string, write bool) error {
 		err = client.doJSON(context.Background(), http.MethodPost, "/api/v1/nodes/rename/batch/conditional",
 			withDryRunQuery(nil, dryRun), map[string]any{"libraryId": req.LibraryID, "operationId": req.OperationID, "items": rawItems}, true, &out)
 		if err != nil {
-			return fmt.Errorf("%w (operationId=%s; query fs rename-status before retrying)", err, req.OperationID)
+			return renameBatchWriteError{cause: err, operationID: req.OperationID, dryRun: dryRun}
 		}
 		return a.printRenameBatch(out, req.OperationID, dryRun, jsonOut)
 	}
@@ -112,6 +132,6 @@ func (a *App) printRenameBatch(out map[string]any, operationID string, dryRun, j
 			out = result
 		}
 	}
-	a.printf("rename operation=%s state=%v dry_run=%t\n", operationID, out["state"], dryRun)
+	a.printMessage("output.fs.rename.receipt", messageArgs{"operationID": operationID, "state": out["state"], "dryRun": dryRun})
 	return nil
 }

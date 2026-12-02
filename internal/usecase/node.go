@@ -189,10 +189,7 @@ func NewNodeUseCase(
 
 const maxNodeExtLength = 32
 
-var (
-	errNodeRepositoryNotConfigured = errors.New("node repository is not configured")
-	errNodeNameAlreadyExists       = newClientMessageError(ErrConflict, "同一目录下已存在同名节点")
-)
+var errNodeRepositoryNotConfigured = errors.New("node repository is not configured")
 
 func (u *NodeUseCase) Create(ctx context.Context, cmd CreateNodeCommand) (domainnode.Node, error) {
 	var created domainnode.Node
@@ -273,7 +270,7 @@ func (u *NodeUseCase) createInExistingTransaction(
 			return domainnode.Node{}, ErrNotFound
 		}
 		if errors.Is(err, repository.ErrConflict) {
-			return domainnode.Node{}, errNodeNameAlreadyExists
+			return domainnode.Node{}, ErrNodeNameConflict
 		}
 		if errors.Is(err, repository.ErrInvalidState) {
 			return domainnode.Node{}, fmt.Errorf("%w: invalid node create request", ErrInvalidArgument)
@@ -557,7 +554,7 @@ func (u *NodeUseCase) Rename(ctx context.Context, nodeID uint64, cmd RenameNodeC
 				return ErrNotFound
 			}
 			if errors.Is(err, repository.ErrConflict) {
-				return errNodeNameAlreadyExists
+				return ErrNodeNameConflict
 			}
 			if errors.Is(err, repository.ErrInvalidState) {
 				return fmt.Errorf("%w: invalid node rename request", ErrInvalidArgument)
@@ -726,7 +723,7 @@ func (u *NodeUseCase) MoveBatch(ctx context.Context, cmd MoveNodeBatchCommand) (
 					return ErrNotFound
 				}
 				if errors.Is(err, repository.ErrConflict) {
-					return errNodeNameAlreadyExists
+					return ErrNodeNameConflict
 				}
 				if errors.Is(err, repository.ErrInvalidState) {
 					return fmt.Errorf("%w: invalid node move request", ErrInvalidArgument)
@@ -1238,7 +1235,7 @@ func (u *NodeUseCase) RestoreNodeAndChildren(ctx context.Context, cmd RestoreNod
 				return ErrNotFound
 			}
 			if errors.Is(err, repository.ErrConflict) {
-				return errNodeNameAlreadyExists
+				return ErrNodeNameConflict
 			}
 			if errors.Is(err, repository.ErrInvalidState) {
 				return fmt.Errorf("%w: invalid node restore request", ErrInvalidArgument)

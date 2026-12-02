@@ -108,7 +108,11 @@ func (a *App) runFSCopy(args []string) error {
 	out, err := client.CopyNode(ctx, nodeID, req, dryRun)
 	if err != nil {
 		if req.OperationID != "" && !dryRun {
-			return fmt.Errorf("copy operation %s: %w", req.OperationID, err)
+			return cliMessageError{
+				key:   "error.copyOperation",
+				args:  messageArgs{"operationID": req.OperationID},
+				cause: err,
+			}
 		}
 		return err
 	}
@@ -116,10 +120,10 @@ func (a *App) runFSCopy(args []string) error {
 		return a.printJSON(out)
 	}
 	if req.OperationID != "" && !dryRun {
-		a.printf("copy: operation_id=%s state=%v\n", req.OperationID, out["state"])
+		a.printMessage("output.fs.copy.receipt", messageArgs{"operationID": req.OperationID, "state": out["state"]})
 		return nil
 	}
-	a.printf("copy: dry_run=%t copied_count=%v node=%v\n", dryRun, out["copiedCount"], out["node"])
+	a.printMessage("output.fs.copy.result", messageArgs{"dryRun": dryRun, "count": out["copiedCount"], "node": out["node"]})
 	return nil
 }
 

@@ -138,6 +138,6 @@ func (a *App) runNodeTags(args []string, write bool) error {
 			out = result
 		}
 	}
-	a.printf("node tags: node=%d tags=%v dry_run=%t\n", nodeID, out["tagIds"], dryRun)
+	a.printMessage("output.tag.node.updated", messageArgs{"nodeID": nodeID, "tags": out["tagIds"], "dryRun": dryRun})
 	return nil
 }

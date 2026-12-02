@@ -190,10 +190,13 @@ func TestResolveAutoRenamedNodeNameUsesVisibleFileName(t *testing.T) {
 func TestNodeNameConflictMessageKeepsConflictClassification(t *testing.T) {
 	t.Parallel()
 
-	if errNodeNameAlreadyExists.Error() != "同一目录下已存在同名节点" {
-		t.Fatalf("unexpected client message: %q", errNodeNameAlreadyExists.Error())
+	if ErrNodeNameConflict.Error() != "同一目录下已存在同名节点" {
+		t.Fatalf("unexpected client message: %q", ErrNodeNameConflict.Error())
 	}
-	if !errors.Is(errNodeNameAlreadyExists, ErrConflict) {
+	if errors.Is(newClientMessageError(ErrConflict, ErrNodeNameConflict.Error()), ErrNodeNameConflict) {
+		t.Fatal("matching diagnostic text must not identify a node name conflict")
+	}
+	if !errors.Is(ErrNodeNameConflict, ErrConflict) {
 		t.Fatalf("expected errors.Is(err, ErrConflict) to be true")
 	}
 }

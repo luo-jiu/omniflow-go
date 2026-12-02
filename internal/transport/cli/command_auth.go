@@ -79,7 +79,7 @@ func (a *App) runAuthLogin(args []string) error {
 		return a.printJSON(loginResult)
 	}
 
-	a.printf("login success: username=%s user_id=%d\n", session.Username, loginResult.UserInfo.ID)
+	a.printMessage("output.auth.login.succeeded", messageArgs{"username": session.Username, "userID": loginResult.UserInfo.ID})
 	return nil
 }
 
@@ -190,7 +190,7 @@ func (a *App) runAuthLogout(args []string) error {
 		return err
 	}
 	if dryRun {
-		a.println("dry-run: logout request validated")
+		a.printMessage("output.auth.logout.preview", nil)
 		return nil
 	}
 
@@ -200,6 +200,6 @@ func (a *App) runAuthLogout(args []string) error {
 		return err
 	}
 
-	a.println("logout success")
+	a.printMessage("output.auth.logout.succeeded", nil)
 	return nil
 }

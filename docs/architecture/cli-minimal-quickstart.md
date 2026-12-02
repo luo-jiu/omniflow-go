@@ -67,6 +67,8 @@ GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
 
 ## 2. 可用命令
 
+使用 `OMNIFLOW_LANG=en-US of help fs read --examples` 查看英语帮助，使用 `OMNIFLOW_LANG=zh-CN` 切回简体中文。切换语言后可使用原命令、参数和路径，`--json` 继续提供同一机器输出。
+
 ```bash
 ./bin/of --help
 ./bin/of config show

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -13,6 +14,7 @@ import (
 func (a *App) newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	a.commandFlags = fs
 	return fs
 }
 
@@ -26,17 +28,90 @@ func (a *App) printf(format string, args ...any) {
 	fmt.Fprintf(a.stdout, format, args...)
 }
 
-func (a *App) println(args ...any) {
-	fmt.Fprintln(a.stdout, args...)
+func (a *App) printMessage(key messageKey, args messageArgs) {
+	fmt.Fprintln(a.stdout, a.locale.text(key, args))
+}
+
+func (a *App) runCommand(cmd *command, args []string) int {
+	a.commandFlags = nil
+	err := cmd.Run(args)
+	flags := a.commandFlags
+	a.commandFlags = nil
+	if err == nil {
+		return 0
+	}
+	if flags != nil {
+		if option := flags.Lookup("json"); option != nil && option.Value.String() == "true" {
+			fmt.Fprintf(a.stderr, "error: %v\n", err)
+			return 1
+		}
+	}
+	return a.failErr(err)
 }
 
 func (a *App) failErr(err error) int {
-	fmt.Fprintf(a.stderr, "error: %v\n", err)
+	fmt.Fprintf(a.stderr, "error: %s\n", a.locale.errorText(err))
 	return 1
 }
 
-func (a *App) failf(format string, args ...any) {
-	fmt.Fprintf(a.stderr, "error: "+format+"\n", args...)
+func (locale cliLocale) errorText(err error) string {
+	switch value := err.(type) {
+	case cliMessageError:
+		label := locale.text(value.key, value.args)
+		if value.cause != nil {
+			return label + ": " + locale.errorText(value.cause)
+		}
+		return label
+	case renameBatchWriteError:
+		return value.localized(locale)
+	case *APIError:
+		return locale.apiErrorText(value)
+	}
+
+	// 兼容已有 fmt.Errorf("阶段: %w", err) 包装，仅在显示时替换末尾的原因。
+	original := err.Error()
+	cause := errors.Unwrap(err)
+	if cause != nil {
+		if prefix, ok := strings.CutSuffix(original, cause.Error()); ok {
+			return prefix + locale.errorText(cause)
+		}
+	}
+	return original
+}
+
+func (locale cliLocale) apiErrorText(err *APIError) string {
+	key := apiErrorMessageKey(err)
+	var message string
+	switch {
+	case key != "":
+		message = locale.text(key, nil)
+	case strings.TrimSpace(err.Message) != "":
+		message = locale.text("error.apiFailedWithDetail", messageArgs{"detail": err.Message})
+	default:
+		message = locale.text("error.apiFailed", nil)
+	}
+
+	reference := fmt.Sprintf("http=%d", err.StatusCode)
+	if strings.TrimSpace(err.Code) != "" {
+		reference = "code=" + err.Code + " " + reference
+	}
+	if err.RequestID != "" {
+		reference += " request_id=" + err.RequestID
+	}
+	return message + " (" + reference + ")"
+}
+
+func apiErrorMessageKey(err *APIError) messageKey {
+	switch {
+	case err.StatusCode == http.StatusConflict && err.Code == "A000001":
+		// 兼容尚未发送 reason 的服务端。其他冲突保持原始诊断。
+		if err.Reason == "NODE_NAME_CONFLICT" || (err.Reason == "" && err.Message == "同一目录下已存在同名节点") {
+			return "error.nodeNameConflict"
+		}
+	case err.StatusCode == http.StatusLocked && err.Code == "LIBRARY_LOCKED":
+		return "error.libraryLocked"
+	}
+	return ""
 }
 
 func (a *App) resolveClient(baseURL string, needAuth bool) (Session, *Client, error) {
@@ -55,7 +130,7 @@ func (a *App) resolveClient(baseURL string, needAuth bool) (Session, *Client, er
 
 func ensureSession(session Session) error {
 	if strings.TrimSpace(session.Username) == "" || strings.TrimSpace(session.Token) == "" {
-		return errors.New("no local login session, run `of auth login` first")
+		return cliMessageError{key: "error.noSession"}
 	}
 	return nil
 }
@@ -67,7 +142,7 @@ func ensureNoExtraArgs(fs *flag.FlagSet) error {
 	if fs.NArg() == 0 {
 		return nil
 	}
-	return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	return cliMessageError{key: "error.unexpectedArguments", args: messageArgs{"arguments": strings.Join(fs.Args(), " ")}}
 }
 
 func parseUint64CSV(raw string) ([]uint64, error) {

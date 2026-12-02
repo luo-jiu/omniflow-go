@@ -23,6 +23,8 @@ HTTP、CLI 与插件宿主共用条件批量改名能力。一次最多 50 个�
 
 错误沿用 `code/message/data/request_id`：400 参数、文件类型不支持；401 未登录；403 无库写权限；404 节点不存在、跨库或已删除；409 旧值漂移、名称冲突、同 operation ID 不同请求，以及对已提交 operation 再 dry-run；其他执行或提交错误为 500。明确失败不返回部分成功列表。commit 错误消息带 operationId 并明确结果未知；客户端应查询 status。
 
+同目录名称冲突通过可选 `reason=NODE_NAME_CONFLICT` 提供稳定标识，其他 409 仍保留各自的诊断。见 [国际化错误契约](internationalization.md#2-api-错误与新旧客户端)。
+
 ## 事务与重放
 
 执行前先授权。事务内按 actor kind/ID 与 operation ID 取得 advisory lock，读取回执，再按 nodeId 固定顺序锁定全部节点 `FOR UPDATE`。比对 name/ext/parentId/updatedAt，检查所有目标名称，执行更新并读回触发器维护的真实 updatedAt，然后写回执。
@@ -45,6 +47,8 @@ of fs rename-status --library-id 3 --operation-id 12345678-1234-4234-8234-123456
 ```
 
 proposal.json 是 items 数组，CLI 不补齐缺失旧值，不自动重试写请求；去掉 dry-run 执行同一请求。CLI 沿用公共客户端的 dry-run result 解包规则，`--json` 直接输出 state 为 validated 的结果。`not_found` 不是撤销凭证。当前提供显式 ID，不增加路径模式。
+
+人读错误会标出批量重命名的预演或执行阶段、原 `operationId`，以及重试前查询 `of fs rename-status` 的提示。API 返回失败时保留 HTTP 状态、业务码和可用的 `request_id`，已知的重名原因按 CLI 语言显示。`--json` 失败仍以退出码 1 返回，stdout 为空，stderr 沿用原有服务端诊断及回执查询提示。
 
 sqlmock 覆盖事务提交/回滚、第二项失败全部回滚、快照精度、同名/并发唯一约束、回执写失败、commit unknown、重放、身份和权限；HTTP 覆盖字段、大小、dry-run、错误外壳；CLI 覆盖路径、查询、身份、请求体和 JSON 输出。
 

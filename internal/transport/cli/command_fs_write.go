@@ -60,7 +60,11 @@ func (a *App) runFSWrite(args []string) error {
 	if jsonOut {
 		return a.printJSON(map[string]any{"node": node, "dryRun": dryRun})
 	}
-	a.printf("file content validated%s: node=%d\n", map[bool]string{true: " (dry-run)", false: " and saved"}[dryRun], nodeID)
+	key := messageKey("output.fs.write.succeeded")
+	if dryRun {
+		key = "output.fs.write.preview"
+	}
+	a.printMessage(key, messageArgs{"nodeID": nodeID})
 	return nil
 }
 

@@ -88,6 +88,7 @@ func TestRunHelpAuth(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	app := NewApp(stdout, stderr)
+	app.locale = enUS
 
 	exitCode := app.Run([]string{"help", "auth"})
 	if exitCode != 0 {
@@ -113,6 +114,7 @@ func TestRunUnknownTopCommand(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	app := NewApp(stdout, stderr)
+	app.locale = enUS
 
 	exitCode := app.Run([]string{"unknown"})
 	if exitCode != 1 {
@@ -131,6 +133,7 @@ func TestRunConfigShowRejectsExtraArgs(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	app := NewApp(stdout, stderr)
+	app.locale = enUS
 
 	exitCode := app.Run([]string{"config", "show", "unexpected"})
 	if exitCode != 1 {
@@ -331,6 +334,7 @@ func TestRunHelpLeafHidesExamplesByDefault(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	app := NewApp(stdout, stderr)
+	app.locale = enUS
 
 	exitCode := app.Run([]string{"help", "fs", "mkdir"})
 	if exitCode != 0 {
@@ -355,6 +359,7 @@ func TestRunHelpLeafShowsExamplesWithFlag(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	app := NewApp(stdout, stderr)
+	app.locale = enUS
 
 	exitCode := app.Run([]string{"help", "fs", "mkdir", "--examples"})
 	if exitCode != 0 {
@@ -436,6 +441,7 @@ func TestRunInlineHelpShowsExamplesWithFlag(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	app := NewApp(stdout, stderr)
+	app.locale = enUS
 
 	exitCode := app.Run([]string{"fs", "rename", "--help", "--examples"})
 	if exitCode != 0 {
@@ -624,6 +630,7 @@ func TestRunFSConfigureValidation(t *testing.T) {
 			stdout := &bytes.Buffer{}
 			stderr := &bytes.Buffer{}
 			app := NewApp(stdout, stderr)
+			app.locale = enUS
 			if exitCode := app.Run(tc.args); exitCode != 1 {
 				t.Fatalf("unexpected exit code: %d", exitCode)
 			}

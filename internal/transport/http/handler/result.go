@@ -29,6 +29,7 @@ type Result struct {
 	Message   string `json:"message"`
 	Data      any    `json:"data"`
 	RequestID string `json:"request_id"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 func Success(ctx *gin.Context, data any) {
@@ -128,6 +129,12 @@ func HandleUseCaseError(ctx *gin.Context, err error) {
 		Forbidden(ctx, "")
 	case errors.Is(err, usecase.ErrNotFound):
 		respond(ctx, http.StatusNotFound, ClientErrorCode, err.Error(), nil)
+	case errors.Is(err, usecase.ErrNodeNameConflict):
+		writeResult(ctx, http.StatusConflict, Result{
+			Code:    ClientErrorCode,
+			Message: err.Error(),
+			Reason:  "NODE_NAME_CONFLICT",
+		})
 	case errors.Is(err, usecase.ErrConflict):
 		respond(ctx, http.StatusConflict, ClientErrorCode, err.Error(), nil)
 	case errors.Is(err, usecase.ErrExpired):
@@ -139,10 +146,10 @@ func HandleUseCaseError(ctx *gin.Context, err error) {
 }
 
 func respond(ctx *gin.Context, statusCode int, code, message string, data any) {
-	ctx.JSON(statusCode, Result{
-		Code:      code,
-		Message:   message,
-		Data:      data,
-		RequestID: ctx.GetString(middleware.RequestIDKey),
-	})
+	writeResult(ctx, statusCode, Result{Code: code, Message: message, Data: data})
+}
+
+func writeResult(ctx *gin.Context, statusCode int, result Result) {
+	result.RequestID = ctx.GetString(middleware.RequestIDKey)
+	ctx.JSON(statusCode, result)
 }

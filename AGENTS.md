@@ -23,6 +23,7 @@
 
 - 后端总审查标准：`docs/architecture/backend-review-standard.md`
 - 文档规范：`docs/architecture/documentation-standard.md`
+- 国际化、稳定错误标识与 CLI 输出：[后端国际化规范](docs/architecture/internationalization.md)
 - 分层与目录规范：`docs/architecture/layered-structure-spec.md`
 - internal 目录速览：`docs/architecture/internal-structure-overview.md`
 - 日志规范：`docs/logging.md`
@@ -48,6 +49,7 @@
 ### 开发规范（含知识准备）
 
 - **业务前置要求**：开始编写涉及接口行为、业务流程、权限、状态、写链路、对象存储或 CLI 的代码前，必须先阅读相关文档。
+- 新增或修改用户可见功能时，必须在同一变更中按[后端国际化规范](docs/architecture/internationalization.md#功能与翻译同步交付)配齐所有已支持语言的提示和验证。新增语言也必须补齐已有消息。HTTP 提供稳定的业务标识，CLI 在输出面向人的文字时选择译文。
 - 修改对外接口时，优先保证 Go 当前契约稳定：
   1. `Method + Path` 不随意变化
   2. query/body 字段名与大小写保持一致

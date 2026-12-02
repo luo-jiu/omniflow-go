@@ -37,7 +37,7 @@ func (a *App) runBrowserBookmarkTree(args []string) error {
 		return a.printJSON(items)
 	}
 	if len(items) == 0 {
-		a.println("no browser bookmarks")
+		a.printMessage("output.browserBookmark.empty", nil)
 		return nil
 	}
 	printBrowserBookmarkTree(a, items, 0)
@@ -80,10 +80,14 @@ func (a *App) runBrowserBookmarkMatch(args []string) error {
 		return a.printJSON(result)
 	}
 	if !result.Matched || result.Bookmark == nil {
-		a.println("no matched browser bookmark")
+		a.printMessage("output.browserBookmark.noMatch", nil)
 		return nil
 	}
-	a.printf("matched browser bookmark: id=%d kind=%s title=%s\n", result.Bookmark.ID, result.Bookmark.Kind, result.Bookmark.Title)
+	a.printMessage("output.browserBookmark.matched", messageArgs{
+		"id":    result.Bookmark.ID,
+		"kind":  result.Bookmark.Kind,
+		"title": result.Bookmark.Title,
+	})
 	return nil
 }
 
@@ -140,10 +144,10 @@ func (a *App) runBrowserBookmarkCreate(args []string) error {
 		return printDryRunJSON(a, dryRun, item)
 	}
 	if dryRun {
-		a.printf("dry-run: browser bookmark create validated: title=%s kind=%s\n", item.Title, item.Kind)
+		a.printMessage("output.browserBookmark.create.preview", messageArgs{"title": item.Title, "kind": item.Kind})
 		return nil
 	}
-	a.printf("created browser bookmark: id=%d kind=%s title=%s\n", item.ID, item.Kind, item.Title)
+	a.printMessage("output.browserBookmark.create.succeeded", messageArgs{"id": item.ID, "kind": item.Kind, "title": item.Title})
 	return nil
 }
 
@@ -217,10 +221,10 @@ func (a *App) runBrowserBookmarkUpdate(args []string) error {
 		return printDryRunJSON(a, dryRun, item)
 	}
 	if dryRun {
-		a.printf("dry-run: browser bookmark update validated: id=%d title=%s\n", bookmarkID, item.Title)
+		a.printMessage("output.browserBookmark.update.preview", messageArgs{"id": bookmarkID, "title": item.Title})
 		return nil
 	}
-	a.printf("updated browser bookmark: id=%d title=%s\n", item.ID, item.Title)
+	a.printMessage("output.browserBookmark.update.succeeded", messageArgs{"id": item.ID, "title": item.Title})
 	return nil
 }
 
@@ -283,10 +287,10 @@ func (a *App) runBrowserBookmarkMove(args []string) error {
 		return printDryRunJSON(a, dryRun, item)
 	}
 	if dryRun {
-		a.printf("dry-run: browser bookmark move validated: id=%d title=%s\n", bookmarkID, item.Title)
+		a.printMessage("output.browserBookmark.move.preview", messageArgs{"id": bookmarkID, "title": item.Title})
 		return nil
 	}
-	a.printf("moved browser bookmark: id=%d title=%s\n", item.ID, item.Title)
+	a.printMessage("output.browserBookmark.move.succeeded", messageArgs{"id": item.ID, "title": item.Title})
 	return nil
 }
 
@@ -325,10 +329,10 @@ func (a *App) runBrowserBookmarkDelete(args []string) error {
 		return printDryRunJSON(a, dryRun, map[string]any{"id": bookmarkID})
 	}
 	if dryRun {
-		a.printf("dry-run: browser bookmark delete validated: id=%d\n", bookmarkID)
+		a.printMessage("output.browserBookmark.delete.preview", messageArgs{"id": bookmarkID})
 		return nil
 	}
-	a.printf("deleted browser bookmark: id=%d\n", bookmarkID)
+	a.printMessage("output.browserBookmark.delete.succeeded", messageArgs{"id": bookmarkID})
 	return nil
 }
 
@@ -383,10 +387,10 @@ func (a *App) runBrowserBookmarkImport(args []string) error {
 		return printDryRunJSON(a, dryRun, result)
 	}
 	if dryRun {
-		a.printf("dry-run: browser bookmark import validated: imported=%d\n", result.ImportedCount)
+		a.printMessage("output.browserBookmark.import.preview", messageArgs{"count": result.ImportedCount})
 		return nil
 	}
-	a.printf("imported browser bookmarks: count=%d\n", result.ImportedCount)
+	a.printMessage("output.browserBookmark.import.succeeded", messageArgs{"count": result.ImportedCount})
 	return nil
 }
 

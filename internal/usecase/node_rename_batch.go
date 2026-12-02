@@ -203,7 +203,7 @@ func (u *NodeUseCase) executeRenameBatch(ctx context.Context, cmd RenameBatchCom
 		}
 		target := fmt.Sprintf("%d:%s", n.ParentID, nodeVisibleName(item.Name, n.Ext, n.Type))
 		if targets[target] {
-			return domainnode.RenameBatchResult{}, errNodeNameAlreadyExists
+			return domainnode.RenameBatchResult{}, ErrNodeNameConflict
 		}
 		targets[target] = true
 		parents[n.ParentID] = true
@@ -212,7 +212,7 @@ func (u *NodeUseCase) executeRenameBatch(ctx context.Context, cmd RenameBatchCom
 			return domainnode.RenameBatchResult{}, err
 		}
 		if taken {
-			return domainnode.RenameBatchResult{}, errNodeNameAlreadyExists
+			return domainnode.RenameBatchResult{}, ErrNodeNameConflict
 		}
 	}
 	result := domainnode.RenameBatchResult{OperationID: cmd.OperationID, LibraryID: cmd.LibraryID,
@@ -239,7 +239,7 @@ func mapRenameBatchError(err error) error {
 		return ErrNotFound
 	}
 	if errors.Is(err, repository.ErrConflict) {
-		return errNodeNameAlreadyExists
+		return ErrNodeNameConflict
 	}
 	return err
 }

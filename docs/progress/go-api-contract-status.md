@@ -1,5 +1,7 @@
 # Go API 契约状态摘要
 
+节点同目录重名的 HTTP 409 响应增量提供可选 `reason=NODE_NAME_CONFLICT`。旧状态码、业务码、原始诊断、数据和请求 ID 保持既有契约。锁定可继续使用 `LIBRARY_LOCKED`。见 [国际化错误契约](../architecture/internationalization.md#2-api-错误与新旧客户端)。
+
 资料库目录提供只读 `GET /api/v1/libraries/:libraryId/tree-revision`。目录结构与库标签分别返回版本，支持客户端发现其他设备或 CLI 已提交的变更。见[节点元数据查询契约](../architecture/node-metadata-query.md#已打开目录的变更检测)。
 
 `metadata/query` 支持可选的 `includeCovers`，按页返回内置目录的图片节点 ID 供标签网格按需读取封面。见 [节点元数据查询契约](../architecture/node-metadata-query.md)。

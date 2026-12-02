@@ -38,6 +38,7 @@ func TestCopyNodeClientContract(t *testing.T) {
 func TestCopyCLIHelpAndArguments(t *testing.T) {
 	out, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	app := NewApp(out, stderr)
+	app.locale = enUS
 	if app.Run([]string{"help", "fs", "cp", "--examples"}) != 0 {
 		t.Fatal(stderr.String())
 	}

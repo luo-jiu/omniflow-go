@@ -43,25 +43,23 @@ func (a *App) runResourceMonitorSample(args []string) error {
 		return a.printJSON(sample)
 	}
 	if dryRun {
-		a.printf(
-			"dry-run: would capture resource monitor sample scope=%s library=%d bytes=%d probes=%d/%d\n",
-			sample.Scope,
-			sample.LibraryID,
-			sample.PhysicalBytes,
-			sample.ProbeOK,
-			sample.ProbeTotal,
-		)
+		a.printMessage("output.monitor.sample.preview", messageArgs{
+			"scope":      sample.Scope,
+			"libraryID":  sample.LibraryID,
+			"bytes":      sample.PhysicalBytes,
+			"probeOK":    sample.ProbeOK,
+			"probeTotal": sample.ProbeTotal,
+		})
 		return nil
 	}
-	a.printf(
-		"resource monitor sample captured: id=%d scope=%s library=%d bytes=%d probes=%d/%d\n",
-		sample.ID,
-		sample.Scope,
-		sample.LibraryID,
-		sample.PhysicalBytes,
-		sample.ProbeOK,
-		sample.ProbeTotal,
-	)
+	a.printMessage("output.monitor.sample.succeeded", messageArgs{
+		"id":         sample.ID,
+		"scope":      sample.Scope,
+		"libraryID":  sample.LibraryID,
+		"bytes":      sample.PhysicalBytes,
+		"probeOK":    sample.ProbeOK,
+		"probeTotal": sample.ProbeTotal,
+	})
 	return nil
 }
 

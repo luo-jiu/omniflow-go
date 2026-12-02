@@ -81,7 +81,7 @@ func (a *App) runLibraryList(args []string) error {
 	}
 
 	if len(result.Items) == 0 {
-		a.println("(no libraries)")
+		a.printMessage("output.lib.empty", nil)
 		return nil
 	}
 	for _, item := range result.Items {

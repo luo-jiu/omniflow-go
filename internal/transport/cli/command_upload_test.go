@@ -65,6 +65,7 @@ func TestRunUploadFileRejectsExtraArgs(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	app := NewApp(stdout, stderr)
+	app.locale = enUS
 
 	exitCode := app.Run([]string{
 		"upload", "file",

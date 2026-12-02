@@ -68,21 +68,24 @@ func TestFSReadTextByIDAndDisplayPath(t *testing.T) {
 	defer server.Close()
 	t.Setenv(envBaseURL, server.URL)
 
-	var stdout, stderr bytes.Buffer
-	app := NewApp(&stdout, &stderr)
-	if code := app.Run([]string{"fs", "read", "--library-id", "3", "--node-id", "9"}); code != 0 || stdout.String() != content {
-		t.Fatalf("raw read exited %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	stdout.Reset()
-	if code := app.Run([]string{"fs", "read", "--library-id", "3", "--path", "/docs/说明.md", "--json"}); code != 0 {
-		t.Fatalf("path read exited %d: %s", code, &stderr)
-	}
-	var result struct {
-		LibraryID, NodeID uint64
-		Content           string
-	}
-	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result.LibraryID != 3 || result.NodeID != 9 || result.Content != content {
-		t.Fatalf("unexpected JSON result %+v: %v", result, err)
+	for _, locale := range []cliLocale{zhCN, enUS} {
+		var stdout, stderr bytes.Buffer
+		app := NewApp(&stdout, &stderr)
+		app.locale = locale
+		if code := app.Run([]string{"fs", "read", "--library-id", "3", "--node-id", "9"}); code != 0 || stdout.String() != content {
+			t.Fatalf("raw read exited %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+		stdout.Reset()
+		if code := app.Run([]string{"fs", "read", "--library-id", "3", "--path", "/docs/说明.md", "--json"}); code != 0 {
+			t.Fatalf("path read exited %d: %s", code, &stderr)
+		}
+		var result struct {
+			LibraryID, NodeID uint64
+			Content           string
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result.LibraryID != 3 || result.NodeID != 9 || result.Content != content {
+			t.Fatalf("unexpected JSON result %+v: %v", result, err)
+		}
 	}
 }
 

@@ -84,7 +84,7 @@ func (a *App) runFSBrowse(args []string) error {
 		a.printf("%d\t%s\t%s\n", node.ID, node.Type, node.Path)
 	}
 	if page.HasMore {
-		a.printf("next cursor: %s\n", page.NextCursor)
+		a.printMessage("output.list.nextCursor", messageArgs{"cursor": page.NextCursor})
 	}
 	return nil
 }

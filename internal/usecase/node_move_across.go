@@ -59,7 +59,7 @@ func (u *NodeUseCase) moveAcrossLibraries(ctx context.Context, cmd MoveNodeBatch
 		case errors.Is(err, repository.ErrNotFound):
 			return MoveNodeBatchResult{}, ErrNotFound
 		case err == repository.ErrConflict:
-			return MoveNodeBatchResult{}, errNodeNameAlreadyExists
+			return MoveNodeBatchResult{}, ErrNodeNameConflict
 		case errors.Is(err, repository.ErrConflict):
 			return MoveNodeBatchResult{}, newClientMessageError(ErrConflict, strings.TrimPrefix(err.Error(), repository.ErrConflict.Error()+": "))
 		case errors.Is(err, repository.ErrInvalidState):
