@@ -91,6 +91,17 @@ transport -> usecase -> domain(port) <- repository(impl)
 5. Tag owner/global 查询与唯一性冲突。
 6. Browser bookmark import：结构化导入、排序、dry-run 输出。
 
+### 工作区读取根节点
+
+`GET /api/v1/nodes/library/:libraryId/root` 通过内容访问权限检查后，选择本库 ID 最小的存活根目录，缺根时创建。PostgreSQL 在库内检查父引用，健康库只返回校验结果。发现异常时用一条更新语句重新检查并将异常节点挂回根目录。父节点缺失、属于另一库、是文件或指向节点自身都需要修复。存活节点需要存活父目录，回收站里的子项可以保留同库回收站父目录。普通目录之间的多节点环沿用原有处理范围。
+
+使用一次性 PostgreSQL 数据库 `omniflow_root_test`，将连接地址放入 `OMNIFLOW_ROOT_TEST_DSN`。测试在事务内建立连接私有的临时表，覆盖缺根创建、软删除、跨库引用、重复调用和写失败后的重试。基准含 50,000 个合成节点，只计时仓储读取根节点的过程。在 macOS arm64 的隔离 PostgreSQL 17.11 上，每组执行十次，取五组中位数。健康库每次调用耗时从 60.67 ms 降至 17.66 ms，Go 分配字节数从 92,072,216 降至 26,838。桌面从双击到目录可操作的耗时另见前端验证矩阵。
+
+```bash
+GOCACHE=/tmp/go-build go test -run 'Test(CheckParentReferences|EnsureLibraryRootWithPostgres)' ./internal/repository/postgres/impl/node
+GOCACHE=/tmp/go-build go test -run '^$' -bench '^BenchmarkHealthyLibraryRoot$' -benchtime=10x -count=5 -benchmem ./internal/repository/postgres/impl/node
+```
+
 ## 8. Agent 工作方式
 
 推荐流程：
