@@ -10,6 +10,7 @@ import (
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ClaimNextItem 用 FOR UPDATE SKIP LOCKED 抢一个 pending 子项并置为 running。
@@ -19,28 +20,32 @@ import (
 // 符合 AGENTS.md "递归 / 复杂聚合或确实更清楚的少数场景" 豁免条款。
 //
 // 行为：
-//   - 找出最早的 status='pending' 子项，加排他锁；
+//   - 在非终态任务中找出最早的 pending 子项，同时锁住任务和子项；
 //   - 若被其他 worker 锁住则跳过，找下一条；
 //   - 没有可领的子项时返回 (zero, false, nil)；
-//   - 抢到后将其状态置为 running 并写 started_at，返回更新后的子项。
+//   - 在同一条语句中把子项和父任务置为 running，首次领取时记录任务开始时间。
 func (r *MigrationRepository) ClaimNextItem(ctx context.Context) (domain.TaskItem, bool, error) {
 	const claimSQL = `
-		UPDATE migration_task_items AS target
-		SET status = 'running', started_at = ?
-		FROM (
-			SELECT id
-			FROM migration_task_items
-			WHERE status = 'pending'
-			ORDER BY id
+		WITH picked AS (
+			SELECT item.id
+			FROM migration_task_items AS item
+			JOIN migration_tasks AS task ON task.id = item.task_id
+			WHERE item.status = 'pending' AND task.status IN ('pending', 'running')
+			ORDER BY item.id
 			LIMIT 1
-			FOR UPDATE SKIP LOCKED
-		) AS picked
-		WHERE target.id = picked.id
-		RETURNING target.id, target.task_id, target.storage_object_id,
-		          target.source_provider, target.source_bucket, target.source_key,
-		          target.target_storage_object_id, target.target_key,
-		          target.file_size, target.status, target.error_message,
-		          target.started_at, target.finished_at, target.created_at
+			FOR UPDATE OF task, item SKIP LOCKED
+		), claimed AS (
+			UPDATE migration_task_items AS item
+			SET status = 'running', started_at = ?
+			FROM picked WHERE item.id = picked.id
+			RETURNING item.*
+		), started AS (
+			UPDATE migration_tasks AS task
+			SET status = 'running', started_at = COALESCE(task.started_at, claimed.started_at),
+			    updated_at = claimed.started_at
+			FROM claimed WHERE task.id = claimed.task_id AND task.status = 'pending'
+		)
+		SELECT * FROM claimed
 	`
 	var row pgmodel.MigrationTaskItem
 	now := time.Now().UTC()
@@ -92,32 +97,15 @@ func (r *MigrationRepository) MarkItemFailed(
 		}).Error
 }
 
-// MarkItemSkipped 把子项置为 skipped。
-func (r *MigrationRepository) MarkItemSkipped(
-	ctx context.Context,
-	itemID int64,
-	reason string,
-) error {
-	now := time.Now().UTC()
-	return r.dbWithContext(ctx).
-		Model(&pgmodel.MigrationTaskItem{}).
-		Where("id = ?", itemID).
-		Updates(map[string]any{
-			"status":        domain.ItemStatusSkipped,
-			"finished_at":   now,
-			"error_message": reason,
-		}).Error
-}
-
-// SkipPendingItemsForTask 任务被取消时把剩余 pending 子项一次性置为 skipped。
-func (r *MigrationRepository) SkipPendingItemsForTask(
+// SkipUnfinishedItemsForTask 在取消事务中跳过所有尚未切换文件引用的子项。
+func (r *MigrationRepository) SkipUnfinishedItemsForTask(
 	ctx context.Context,
 	taskID, reason string,
 ) (int64, error) {
 	now := time.Now().UTC()
 	res := r.dbWithContext(ctx).
 		Model(&pgmodel.MigrationTaskItem{}).
-		Where("task_id = ? AND status = ?", taskID, domain.ItemStatusPending).
+		Where("task_id = ? AND status IN ?", taskID, []string{domain.ItemStatusPending, domain.ItemStatusRunning}).
 		Updates(map[string]any{
 			"status":        domain.ItemStatusSkipped,
 			"finished_at":   now,
@@ -146,13 +134,18 @@ func (r *MigrationRepository) ListItemsByTask(
 	}), nil
 }
 
-// GetItem 拉取单个子项。
-func (r *MigrationRepository) GetItem(ctx context.Context, itemID int64) (domain.TaskItem, error) {
+// ConfirmItemSwap 等待原事务结束，并使用子项与新对象在同一事务内写入的回执判定提交结果。
+func (r *MigrationRepository) ConfirmItemSwap(ctx context.Context, itemID, targetID int64) (bool, error) {
 	var row pgmodel.MigrationTaskItem
-	if err := r.dbWithContext(ctx).
-		Where("id = ?", itemID).
-		First(&row).Error; err != nil {
-		return domain.TaskItem{}, mapDBError(err)
+	if err := r.dbWithContext(ctx).Select("status", "target_storage_object_id").
+		Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", itemID).Take(&row).Error; err != nil {
+		return false, mapDBError(err)
 	}
-	return itemToDomain(&row), nil
+	if row.Status == domain.ItemStatusDone && row.TargetStorageObjectID != nil && *row.TargetStorageObjectID == targetID {
+		return true, nil
+	}
+	if row.Status != domain.ItemStatusDone && row.TargetStorageObjectID == nil {
+		return false, nil
+	}
+	return false, ErrConflict
 }

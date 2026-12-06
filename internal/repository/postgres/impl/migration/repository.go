@@ -8,8 +8,8 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"gorm.io/gorm/clause"
 	"time"
 
 	domain "omniflow-go/internal/domain/migration"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // MigrationRepository 是 migration_tasks 与 migration_task_items 的统一仓储。
@@ -188,31 +189,33 @@ func (r *MigrationRepository) ListTasks(
 	}), nil
 }
 
-// UpdateTaskStatus 将任务状态切换为目标值。
-// finishedAt 仅在切到终态时才会被写入。
-func (r *MigrationRepository) UpdateTaskStatus(
+// LockActiveTask 在调用方事务内锁住尚未结束的任务，串行化文件引用切换与取消。
+func (r *MigrationRepository) LockActiveTask(ctx context.Context, id string) (bool, error) {
+	var row pgmodel.MigrationTask
+	res := r.activeTask(ctx, id).Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row)
+	if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	return res.Error == nil, res.Error
+}
+
+func (r *MigrationRepository) activeTask(ctx context.Context, id string) *gorm.DB {
+	return r.dbWithContext(ctx).Model(&pgmodel.MigrationTask{}).
+		Where("id = ? AND status IN ?", id, []string{domain.TaskStatusPending, domain.TaskStatusRunning})
+}
+
+// FinishTask 仅允许非终态任务进入终态，防止并发取消和文件收尾相互覆盖。
+func (r *MigrationRepository) FinishTask(
 	ctx context.Context,
-	id, status, errorMessage string,
+	id, status string,
 ) (bool, error) {
 	now := time.Now().UTC()
 	updates := map[string]any{
-		"status":     status,
-		"updated_at": now,
+		"status":      status,
+		"updated_at":  now,
+		"finished_at": now,
 	}
-	if errorMessage != "" {
-		updates["error_message"] = errorMessage
-	}
-	switch status {
-	case domain.TaskStatusRunning:
-		updates["started_at"] = now
-	case domain.TaskStatusCompleted, domain.TaskStatusFailed, domain.TaskStatusCanceled:
-		updates["finished_at"] = now
-	}
-
-	res := r.dbWithContext(ctx).
-		Model(&pgmodel.MigrationTask{}).
-		Where("id = ?", id).
-		Updates(updates)
+	res := r.activeTask(ctx, id).Updates(updates)
 	if res.Error != nil {
 		return false, mapDBError(res.Error)
 	}
@@ -287,7 +290,7 @@ func (r *MigrationRepository) AggregateTaskProgressIfFinal(
 		finalStatus = domain.TaskStatusFailed
 	}
 
-	if _, err := r.UpdateTaskStatus(ctx, taskID, finalStatus, ""); err != nil {
+	if changed, err := r.FinishTask(ctx, taskID, finalStatus); err != nil || !changed {
 		return domain.Task{}, false, err
 	}
 	t, err := r.GetTask(ctx, taskID)

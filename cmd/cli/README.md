@@ -1,6 +1,6 @@
 # OmniFlow CLI 开发规范
 
-`of lib ls` 和 `of lib get` 可查看资料库保护状态。受保护资料库的内容请求需要桌面设备授权，普通 CLI 会话收到 `LIBRARY_LOCKED`。见 [资料库访问锁](../../docs/architecture/library-access-lock.md)。
+`of lib ls` 和 `of lib get` 可查看资料库保护状态。在登记设备的 Mac 上运行 `of lib session --library-id <id>`，核对两端六位码并通过系统验证，即可在前台会话内执行常规资料库命令。授权范围是所选资料库，可读写，最长 30 分钟。输入 `exit`、关闭终端或桌面撤销均会结束会话。普通 CLI 进程仍遵循资料库锁。见 [资料库访问锁](../../docs/architecture/library-access-lock.md)。
 
 `of lib tree-revision --library-id 3 --json` 读取目录树和文件标签的变更版本。CLI 写入成功后，打开该库的桌面端会自动检查并刷新对应内容。
 
@@ -77,8 +77,11 @@
   - SIGINT/SIGTERM 时自动调 `DELETE /api/v1/upload/:uploadId` 收尾 MinIO + session。
   - 详见 `docs/architecture/upload-direct-design.md`。
 - 存储迁移命令把节点子树下的 `storage_objects` 物理对象搬到目标 provider，节点元数据保持不变：
-  - `of storage migrate --library-id <id> --node-id <id> --target-provider <alias> [--dry-run] [--json]`：入队迁移。`--dry-run` 只跑校验和枚举，返回 `{plannedObjects, plannedBytes}` 不落库。
-  - `of storage distribution --library-id <id> --node-id <id> [--group-by provider|bucket] [--json]`：默认按 provider 统计去重对象数与字节数。选择 `bucket` 时按实际 provider 和桶统计逻辑文件数、已知字节数和缺失大小的文件数。
+  - `of storage recover-image --library-id <id> --output-dir <dir> [--provider <alias>] [--dry-run] [--json]` 从未关联节点的存储对象导出一张最多 8 MiB 的图片。`recover-file` 用相同参数导出一个小文件，使用 `.bin` 后缀。导出使用资料库访问授权，写入新文件，保留同名文件。`--json` 返回本机路径、存储对象 ID、字节数与 dry-run 状态。
+  - `of storage attach-orphans --library-id <id> --folder-name <name> [--dry-run] [--json]` 将本库各存储中未关联的对象挂到一个新的顶层文件夹。CLI 仅返回文件夹 ID 和数量、字节数。
+  - `of storage cleanup-mounted --library-id <id> --folder-id <id> --delete-bytes-from <alias> --keep-bytes-from <alias> (--dry-run | --plan <hash>) [--json]` 清理已核对的挂载目录。预演会返回文件数、存储记录数、各存储的对象数及用于执行的计划散列。
+  - `of storage migrate --library-id <id> (--node-id <id>|--node-ids <id,id,...>) --target-provider <alias> [--dry-run] [--json]` 支持单节点和批量迁移。批量列表可混合文件与文件夹，重叠子树及共享的物理对象只规划一次。`--dry-run` 返回计划对象数与字节数，实际提交后从 `tasks` 获取已创建的任务。
+  - `of storage distribution --library-id <id> --node-id <id> [--group-by provider|bucket] [--json]`：默认按 provider 统计去重对象数与字节数。选择 `bucket` 时按实际 provider 和桶统计逻辑文件数、已知字节数和缺失大小的文件数。顶层 `subfolderCount` 统计各层级的有效子文件夹，排除起点本身。旧服务缺少此字段时，CLI 也省略该值。
   - `of storage migration ls [--library-id <id>] [--status running,pending] [--limit <n>] [--json]`：列举当前 actor 的迁移任务。
   - `of storage migration status --task-id <id> [--items] [--json]`：单任务详情；`--items` 同时拉子项列表。
   - `of storage migration cancel --task-id <id> [--dry-run] [--json]`：取消任务（已运行子项保留，pending 子项被 worker 抢到时立刻 skipped）。

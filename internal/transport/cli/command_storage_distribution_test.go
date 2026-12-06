@@ -11,6 +11,7 @@ import (
 )
 
 func TestStorageDistributionCLI(t *testing.T) {
+	t.Setenv("OMNIFLOW_LANG", "zh-CN")
 	t.Setenv(envUsername, "tester")
 	t.Setenv(envToken, "session")
 	for _, tc := range []struct {
@@ -20,8 +21,9 @@ func TestStorageDistributionCLI(t *testing.T) {
 	}{
 		{"migration wire", "", `{"byProvider":[{"provider":"mac","file_count":1,"total_bytes":90}]}`, "byProvider", 1, 90, false},
 		{"camel case", "", `{"byProvider":[{"provider":"mac","fileCount":1,"totalBytes":90}]}`, "byProvider", 1, 90, false},
-		{"logical files", "bucket", `{"byBucket":[{"provider":"mac","bucket":"docs","fileCount":2,"totalBytes":180,"unknownSizeFileCount":0}]}`, "byBucket", 2, 180, false},
-		{"empty directory", "bucket", `{"byBucket":[]}`, "byBucket", 0, 0, false},
+		{"logical files", "bucket", `{"byBucket":[{"provider":"mac","bucket":"docs","fileCount":2,"totalBytes":180,"unknownSizeFileCount":0}],"subfolderCount":3}`, "byBucket", 2, 180, false},
+		{"empty directory", "bucket", `{"byBucket":[],"subfolderCount":0}`, "byBucket", 0, 0, false},
+		{"before subfolder counts", "bucket", `{"byBucket":[]}`, "byBucket", 0, 0, false},
 		{"old server", "bucket", `{"byProvider":[]}`, "", 0, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,11 +51,21 @@ func TestStorageDistributionCLI(t *testing.T) {
 			if code != 0 {
 				t.Fatal(stderr.String())
 			}
-			var result map[string][]map[string]any
+			var result map[string]json.RawMessage
 			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			entries := result[tc.wantKey]
+			var source map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(tc.response), &source); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(result["subfolderCount"], source["subfolderCount"]) {
+				t.Fatalf("subfolderCount: got %s, want %s", result["subfolderCount"], source["subfolderCount"])
+			}
+			var entries []map[string]any
+			if err := json.Unmarshal(result[tc.wantKey], &entries); err != nil {
+				t.Fatal(err)
+			}
 			if entries == nil {
 				t.Fatalf("missing group %s: %s", tc.wantKey, &out)
 			}

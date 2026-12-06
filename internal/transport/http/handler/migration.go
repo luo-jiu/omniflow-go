@@ -26,6 +26,12 @@ type enqueueMigrationRequest struct {
 	TargetProvider string `json:"targetProvider" binding:"required"`
 }
 
+type enqueueMigrationBatchRequest struct {
+	LibraryID      int64   `json:"libraryId" binding:"required,gt=0"`
+	RootNodeIDs    []int64 `json:"rootNodeIds" binding:"required,min=1,dive,gt=0"`
+	TargetProvider string  `json:"targetProvider" binding:"required"`
+}
+
 type listMigrationTasksQuery struct {
 	LibraryID int64  `form:"libraryId"`
 	Status    string `form:"status"`
@@ -132,6 +138,36 @@ func (h *MigrationHandler) EnqueueTask(ctx *gin.Context) {
 		"targetBucket":     result.TargetBucket,
 		"storageObjectIds": result.StorageObjectIDs,
 	})
+}
+
+// EnqueueBatch 接受多个文件或目录起点，并返回整批去重后的计划及已创建的任务。
+func (h *MigrationHandler) EnqueueBatch(ctx *gin.Context) {
+	dryRun, ok := QueryBool(ctx, false, "dryRun", "dry_run")
+	if !ok {
+		return
+	}
+	MarkDryRunHeader(ctx, dryRun)
+	var req enqueueMigrationBatchRequest
+	if !BindJSON(ctx, &req) {
+		return
+	}
+	if h.uc == nil {
+		InternalError(ctx, "migration service not configured")
+		return
+	}
+	result, err := h.uc.EnqueueBatch(ctx.Request.Context(), usecase.EnqueueMigrationBatchCommand{
+		Actor: actorFromContext(ctx), LibraryID: req.LibraryID, RootNodeIDs: req.RootNodeIDs,
+		TargetProvider: req.TargetProvider, DryRun: dryRun,
+	})
+	if err != nil {
+		HandleUseCaseError(ctx, err)
+		return
+	}
+	tasks := make([]taskResponse, 0, len(result.Tasks))
+	for _, task := range result.Tasks {
+		tasks = append(tasks, toTaskResponse(task))
+	}
+	SuccessWithDryRun(ctx, dryRun, gin.H{"tasks": tasks, "plannedObjects": result.PlannedObjects, "plannedBytes": result.PlannedBytes})
 }
 
 // ListTasks GET /api/v1/migration/tasks?libraryId=N[&status=running,pending]
@@ -265,12 +301,12 @@ func (h *MigrationHandler) StorageDistribution(ctx *gin.Context) {
 	}
 
 	if query.GroupBy == "bucket" {
-		rows, err := h.uc.BucketDistribution(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID, query.NodeID)
+		result, err := h.uc.BucketDistribution(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID, query.NodeID)
 		if err != nil {
 			HandleUseCaseError(ctx, err)
 			return
 		}
-		Success(ctx, gin.H{"byBucket": rows})
+		Success(ctx, result)
 		return
 	}
 	dist, err := h.uc.StorageDistribution(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID, query.NodeID)

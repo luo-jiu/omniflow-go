@@ -6,7 +6,7 @@
 
 `metadata/query` 支持可选的 `includeCovers`，按页返回内置目录的图片节点 ID 供标签网格按需读取封面。见 [节点元数据查询契约](../architecture/node-metadata-query.md)。
 
-资料库摘要带 `accessLocked`。服务端通过按库签发的短时设备授权保护内容，并保留所有者查询锁定摘要的能力。见 [资料库访问锁](../architecture/library-access-lock.md)。
+资料库摘要带 `accessLocked`。服务端通过按库签发的短时设备授权保护内容，并保留所有者查询锁定摘要的能力。`access-lock/challenge` 接受 `cli-session`，验证通过后签发可撤销的三十分钟固定期限授权。见 [资料库访问锁](../architecture/library-access-lock.md)。
 
 节点 `PUT /api/v1/nodes/:nodeId` 已增加可选 `libraryId / expectedUpdatedAt / requireDirectory` 条件，并在行锁事务内校验最终资源配置；`metadata/query` 返回 `builtInType/archiveMode`。旧字段必填规则与成功响应保持兼容，CLI 对应 `fs configure` 可选条件。见 [节点元数据契约](../architecture/node-metadata-contract.md)。
 
@@ -72,6 +72,9 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - `GET /api/v1/user/me/preferences/:namespace`：读取单命名空间偏好，不存在时返回 `404`。
   - `PUT /api/v1/user/me/preferences/:namespace`：按 `expectedRevision` 创建或完整替换单命名空间；版本冲突返回 `409`，支持 `dryRun=true`。
   - 偏好按 `user_id + namespace` 存入 `user_preferences`，详细契约见 `docs/architecture/user-preferences.md`。
+- `GET /api/v1/libraries/:libraryId/storage-orphans/image` 与 `GET /api/v1/libraries/:libraryId/storage-orphans/file` 向所有者导出一份未关联的小文件，见[导出契约](../architecture/resource-monitor-console.md#36-导出一个未关联对象)。
+- `POST /api/v1/libraries/:libraryId/storage-orphans/attach` 允许所有者在本库创建顶层目录并关联未挂载对象，支持 dry-run。见[挂载契约](../architecture/resource-monitor-console.md#37-挂载未关联对象)。
+- `POST /api/v1/libraries/:libraryId/storage-orphans/cleanup-mounted` 以目录为范围分开处理数据库引用与指定存储上的原件。见[清理契约](../architecture/resource-monitor-console.md#38-清理已挂载的核对目录)。
 - `GET /api/v1/libraries/:libraryId/overview` 按仓库内容读权限返回桶用量、可见文件数与连通性，口径见[资源监测契约](../architecture/resource-monitor-console.md#35-单库概览)。
 - `GET /api/v1/resource-monitor/snapshot`
   - 返回当前 actor 拥有资料库范围内的资源分布快照；支持可选 `libraryId` 查询参数收敛到指定资料库。
@@ -141,11 +144,12 @@ Go 当前能力包含以下扩展能力，后续应按 Go 自身契约维护：
   - 客户端覆盖：Electron 主进程 `http:upload:presigned-put` 走 `https.request` 流式 PUT；CLI `of upload file` 走 Go `http.Client` 直传，复用同一套后端流程。
 - 存储迁移（migration）：把节点子树下的 `storage_objects` 物理对象从一个 provider 搬到另一个 provider，节点元数据保持不变。
   - `POST /api/v1/migration/tasks`：入队迁移任务，请求体 `{libraryId, rootNodeId, targetProvider}`；支持 `?dryRun=true` 仅返回 `{plannedObjects, plannedBytes, targetProvider, targetBucket, storageObjectIds}` 不落库。
+  - `POST /api/v1/migration/tasks/batch` 接受 `{libraryId, rootNodeIds, targetProvider}`。各起点下的共享物理对象只入队一次，事务内创建有待迁移对象的普通任务。响应为 `{tasks, plannedObjects, plannedBytes}`，支持 `?dryRun=true`。
   - `GET /api/v1/migration/tasks?libraryId=&status=&limit=`：列举任务（actor 维度）；`status` 支持逗号分隔。
   - `GET /api/v1/migration/tasks/:id`：单任务详情。
   - `POST /api/v1/migration/tasks/:id/cancel`：取消任务（运行中保留已完成项，pending 子项被 worker 抢到时立刻 skipped）；支持 `?dryRun=true` 仅校验。
   - `GET /api/v1/migration/tasks/:id/items`：子项列表（调试用）。
-  - `GET /api/v1/libraries/:libraryId/storage-distribution?nodeId=N`：默认按 provider 统计子树内去重后的存储对象数与字节数，供迁移使用。节点属性通过 `groupBy=bucket` 按实际 provider 和桶读取逻辑文件分布，详见[存储分布契约](../architecture/storage-migration-design.md#节点的存储分布)。
+  - `GET /api/v1/libraries/:libraryId/storage-distribution?nodeId=N`：默认按 provider 统计子树内去重后的存储对象数与字节数，供迁移使用。节点属性通过 `groupBy=bucket` 读取所有层级的子文件夹数和逻辑文件分桶统计，详见[存储分布契约](../architecture/storage-migration-design.md#节点的存储分布)。
   - 鉴权语义：actor 与任务 actor 不一致 / 任务不存在统一 `404`（防 task_id 枚举）；已终态任务再取消返回 `409`。
   - 数据库迁移脚本：`docs/schema/2026-05-09-migration-tasks.sql`；设计详见 `docs/architecture/storage-migration-design.md`。
 - CLI `of` 命令域及其 `--json`、`--dry-run` 契约

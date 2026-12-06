@@ -43,15 +43,16 @@ func TestStorageDistributionHTTP(t *testing.T) {
 	h := NewMigrationHandler(usecase.NewMigrationUseCase(repository.NewMigrationRepository(gdb), nil, access, nil, nil, nil))
 	router := gin.New()
 	router.GET("/libraries/:libraryId/storage-distribution", h.StorageDistribution)
-	cols := []string{"provider", "bucket", "file_count", "total_bytes", "unknown_size_file_count"}
+	cols := []string{"provider", "bucket", "file_count", "total_bytes", "unknown_size_file_count", "subfolder_count"}
 	for _, tc := range []struct {
 		name, query, check string
 		rows               *sqlmock.Rows
 		locked             bool
 		status             int
 	}{
-		{"empty", "&groupBy=bucket", `"byBucket":[]`, sqlmock.NewRows(cols).AddRow("", "", 0, 0, 0), false, 200},
-		{"unknown size", "&groupBy=bucket", `"unknownSizeFileCount":1`, sqlmock.NewRows(cols).AddRow("", "", 2, 4, 1), false, 200},
+		{"empty", "&groupBy=bucket", `"byBucket":[],"subfolderCount":0`, sqlmock.NewRows(cols).AddRow("", "", 0, 0, 0, 0), false, 200},
+		{"only folders", "&groupBy=bucket", `"byBucket":[],"subfolderCount":2`, sqlmock.NewRows(cols).AddRow("", "", 0, 0, 0, 2), false, 200},
+		{"unknown size", "&groupBy=bucket", `"unknownSizeFileCount":1`, sqlmock.NewRows(cols).AddRow("", "", 2, 4, 1, 0), false, 200},
 		{"missing or foreign node", "&groupBy=bucket", "", sqlmock.NewRows(cols), false, 404},
 		{"locked", "&groupBy=bucket", "LIBRARY_LOCKED", nil, true, 423},
 		{"invalid grouping", "&groupBy=all", "", nil, false, 400},
@@ -60,7 +61,13 @@ func TestStorageDistributionHTTP(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			access.locked = tc.locked
 			if tc.rows != nil {
-				mock.ExpectQuery("WITH RECURSIVE sub AS").WithArgs(18, 3, 3, 3, 3).WillReturnRows(tc.rows)
+				expect := mock.ExpectQuery("WITH RECURSIVE sub AS")
+				if tc.query == "&groupBy=bucket" {
+					expect.WithArgs(18, 3, 3, 18, 3, 3)
+				} else {
+					expect.WithArgs(18, 3, 3, 3, 3)
+				}
+				expect.WillReturnRows(tc.rows)
 			}
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest("GET", "/libraries/3/storage-distribution?nodeId=18"+tc.query, nil))

@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	libraryLockEnable  = "enable"
-	libraryLockUnlock  = "unlock"
-	libraryLockDisable = "disable"
+	libraryLockEnable     = "enable"
+	libraryLockUnlock     = "unlock"
+	libraryLockDisable    = "disable"
+	libraryLockCLISession = "cli-session"
 )
 
 // LibraryAccessStatus describes the persisted setting and access for this request.
@@ -90,7 +91,7 @@ func (u *LibraryUseCase) CreateLibraryAccessChallenge(
 		if x, _ := elliptic.Unmarshal(elliptic.P256(), publicKey); x == nil {
 			return "", nil, fmt.Errorf("%w: invalid P-256 public key", ErrInvalidArgument)
 		}
-	case libraryLockUnlock, libraryLockDisable:
+	case libraryLockUnlock, libraryLockDisable, libraryLockCLISession:
 		if len(publicKey) != 0 {
 			return "", nil, fmt.Errorf("%w: a public key is only accepted when enabling access lock", ErrInvalidArgument)
 		}
@@ -107,7 +108,7 @@ func (u *LibraryUseCase) CreateLibraryAccessChallenge(
 // VerifyLibraryAccessChallenge verifies the signature and applies its one-time action.
 func (u *LibraryUseCase) VerifyLibraryAccessChallenge(
 	ctx context.Context, principal actor.Actor, libraryID uint64, challengeID string, signature []byte, dryRun bool,
-) (LibraryAccessResult, error) {
+) (result LibraryAccessResult, err error) {
 	policy, scope, err := u.ownedAccessPolicy(ctx, principal, libraryID)
 	if err != nil {
 		return LibraryAccessResult{}, err
@@ -116,19 +117,35 @@ func (u *LibraryUseCase) VerifyLibraryAccessChallenge(
 	if err != nil {
 		return LibraryAccessResult{}, err
 	}
+	if challenge.Action == libraryLockCLISession {
+		defer func() {
+			_ = u.writeAudit(ctx, principal, "library.access_lock.cli-session", err == nil, map[string]any{
+				"library_id": libraryID, "dry_run": dryRun, "mode": resolveMutationMode(dryRun),
+			})
+		}()
+	}
 	if challenge.Scope != scope || !validLibraryAccessSignature(challenge, signature) {
 		return LibraryAccessResult{}, authz.ErrLibraryChallenge
 	}
 
-	if challenge.Action == libraryLockUnlock {
+	switch challenge.Action {
+	case libraryLockUnlock, libraryLockCLISession:
 		if dryRun {
 			return LibraryAccessResult{AccessLocked: true}, nil
 		}
-		token, expiresAt, err := u.unlocks.IssueGrant(scope)
+		issue := u.unlocks.IssueGrant
+		if challenge.Action == libraryLockCLISession {
+			issue = u.unlocks.IssueCLISessionGrant
+		}
+		token, expiresAt, err := issue(scope)
 		if err != nil {
 			return LibraryAccessResult{}, err
 		}
 		return LibraryAccessResult{AccessLocked: true, UnlockToken: token, ExpiresAt: &expiresAt}, nil
+	case libraryLockEnable, libraryLockDisable:
+		// 只有这两个操作会更新资料库的保护策略。
+	default:
+		return LibraryAccessResult{}, authz.ErrLibraryChallenge
 	}
 
 	locked := challenge.Action == libraryLockEnable

@@ -101,3 +101,49 @@ func TestLibraryUnlockGrantRenewalExpiryAndRevocation(t *testing.T) {
 		t.Fatal("expired grant retained access")
 	}
 }
+
+func TestCLISessionGrantHasFixedExpiryAndIndependentRevocation(t *testing.T) {
+	start := time.Now()
+	now := start
+	sessions := NewLibraryUnlocks()
+	sessions.now = func() time.Time { return now }
+	scope := LibraryUnlockScope{OwnerID: 42, LibraryID: 7, Version: 4}
+	token, expiry, err := sessions.IssueCLISessionGrant(scope)
+	if err != nil || !expiry.Equal(start.Add(30*time.Minute)) {
+		t.Fatalf("CLI expiry = %v, error = %v", expiry, err)
+	}
+	ctx := WithLibraryUnlockProof(context.Background(), token)
+	if !sessions.Allows(ctx, scope) {
+		t.Fatal("CLI grant did not allow access to its library")
+	}
+	for _, other := range []LibraryUnlockScope{
+		{OwnerID: 43, LibraryID: 7, Version: 4},
+		{OwnerID: 42, LibraryID: 8, Version: 4},
+		{OwnerID: 42, LibraryID: 7, Version: 5},
+	} {
+		if sessions.Allows(ctx, other) {
+			t.Fatal("CLI grant escaped its scope")
+		}
+	}
+	desktop, _, err := sessions.IssueGrant(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked, _, err := sessions.IssueCLISessionGrant(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revokedCtx := WithLibraryUnlockProof(context.Background(), revoked)
+	sessions.RevokeGrant(revokedCtx, scope.OwnerID, scope.LibraryID)
+	if sessions.Allows(revokedCtx, scope) || !sessions.Allows(WithLibraryUnlockProof(ctx, desktop), scope) {
+		t.Fatal("revocation did not affect exactly one session")
+	}
+	now = expiry.Add(-time.Second)
+	if _, _, err := sessions.RenewGrant(ctx, scope); !errors.Is(err, ErrLibraryLocked) || !sessions.Allows(ctx, scope) {
+		t.Fatalf("CLI renewal before expiry: %v", err)
+	}
+	now = expiry
+	if sessions.Allows(ctx, scope) {
+		t.Fatal("CLI grant outlived its original deadline")
+	}
+}

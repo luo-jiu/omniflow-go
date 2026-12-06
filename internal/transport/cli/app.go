@@ -30,12 +30,13 @@ type helpOptions struct {
 }
 
 type App struct {
-	stdin        io.Reader
-	stdout       io.Writer
-	stderr       io.Writer
-	root         *command
-	locale       cliLocale
-	commandFlags *flag.FlagSet
+	stdin         io.Reader
+	stdout        io.Writer
+	stderr        io.Writer
+	root          *command
+	locale        cliLocale
+	commandFlags  *flag.FlagSet
+	authorization *cliAuthorization
 }
 
 func NewApp(stdout, stderr io.Writer) *App {
@@ -235,7 +236,7 @@ func (a *App) buildCommandTree() *command {
 	lib := &command{
 		Name:     "lib",
 		Summary:  "help.lib.summary",
-		Usage:    "of lib <ls|get|tree-revision> [flags]",
+		Usage:    "of lib <ls|get|tree-revision|session> [flags]",
 		Children: map[string]*command{},
 	}
 	lib.Children["ls"] = &command{
@@ -265,6 +266,17 @@ func (a *App) buildCommandTree() *command {
 			{"--json", "help.flag.json"},
 		},
 		Run: func(args []string) error { return a.runLibraryRead("get", args) },
+	}
+	lib.Children["session"] = &command{
+		Name:    "session",
+		Summary: "help.lib.session.summary",
+		Usage:   "of lib session --library-id <id> [--base-url <url>]",
+		Flags: []commandFlag{
+			{"--library-id <id>", "help.flag.requiredLibraryID"},
+			{"--base-url <url>", "help.flag.baseURL"},
+		},
+		Examples: []string{"of lib session --library-id 3"},
+		Run:      a.runLibrarySession,
 	}
 	lib.Children["tree-revision"] = &command{
 		Name:     "tree-revision",
@@ -1007,24 +1019,58 @@ func (a *App) buildCommandTree() *command {
 	storage := &command{
 		Name:     "storage",
 		Summary:  "help.storage.summary",
-		Usage:    "of storage <migrate|distribution|migration> [flags]",
+		Usage:    "of storage <migrate|distribution|migration|recover-image|recover-file|attach-orphans|cleanup-mounted> [flags]",
 		Children: map[string]*command{},
+	}
+	for _, kind := range []string{"image", "file"} {
+		storage.Children["recover-"+kind] = a.recoveryCommand(kind)
+	}
+	storage.Children["attach-orphans"] = &command{
+		Name: "attach-orphans", Summary: "help.storage.attach-orphans.summary",
+		Usage: "of storage attach-orphans --library-id <id> --folder-name <name> [--base-url <url>] [--dry-run] [--json]",
+		Flags: []commandFlag{
+			{"--library-id <id>", "help.flag.requiredLibraryID"},
+			{"--folder-name <name>", "help.flag.attachFolderName"},
+			{"--base-url <url>", "help.flag.baseURL"},
+			{"--dry-run", "help.flag.dryRun"},
+			{"--json", "help.flag.json"},
+		},
+		Examples: []string{"of storage attach-orphans --library-id 3 --folder-name Recovered --dry-run --json"},
+		Run:      a.runAttachOrphans,
+	}
+	storage.Children["cleanup-mounted"] = &command{
+		Name: "cleanup-mounted", Summary: "help.storage.cleanup-mounted.summary",
+		Usage: "of storage cleanup-mounted --library-id <id> --folder-id <id> --delete-bytes-from <alias> --keep-bytes-from <alias> (--dry-run | --plan <hash>) [--json] [--base-url <url>]",
+		Flags: []commandFlag{
+			{"--library-id <id>", "help.flag.requiredLibraryID"},
+			{"--folder-id <id>", "help.flag.cleanupMountedFolder"},
+			{"--delete-bytes-from <alias>", "help.flag.cleanupMountedDelete"},
+			{"--keep-bytes-from <alias>", "help.flag.cleanupMountedKeep"},
+			{"--plan <hash>", "help.flag.cleanupMountedPlan"},
+			{"--dry-run", "help.flag.dryRun"},
+			{"--json", "help.flag.json"},
+			{"--base-url <url>", "help.flag.baseURL"},
+		},
+		Examples: []string{"of storage cleanup-mounted --library-id 3 --folder-id 100 --delete-bytes-from local-minio --keep-bytes-from win-minio --dry-run --json"},
+		Run:      a.runCleanupMounted,
 	}
 	storage.Children["migrate"] = &command{
 		Name:    "migrate",
 		Summary: "help.storage.migrate.summary",
-		Usage:   "of storage migrate --library-id <id> --node-id <id> --target-provider <alias> [--base-url <url>] [--dry-run] [--json]",
+		Usage:   "of storage migrate --library-id <id> (--node-id <id>|--node-ids <id,id,...>) --target-provider <alias> [--base-url <url>] [--dry-run] [--json]",
 		Flags: []commandFlag{
 			{"--library-id <id>", "help.flag.requiredLibraryID"},
-			{"--node-id <id>", "help.flag.rootNodeID"},
+			{"--node-id <id>", "help.flag.migrationRoot"},
+			{"--node-ids <id,id,...>", "help.flag.migrationRoots"},
 			{"--target-provider <alias>", "help.flag.targetProvider"},
 			{"--base-url <url>", "help.flag.baseURL"},
 			{"--dry-run", "help.flag.dryRun"},
 			{"--json", "help.flag.json"},
 		},
 		Examples: []string{
-			"of storage migrate --library-id 1 --node-id 100 --target-provider win-minio --dry-run",
-			"of storage migrate --library-id 1 --node-id 100 --target-provider win-minio --json",
+			"of storage migrate --library-id 3 --node-id 100 --target-provider win-minio --dry-run",
+			"of storage migrate --library-id 3 --node-id 100 --target-provider win-minio --json",
+			"of storage migrate --library-id 3 --node-ids 100,110 --target-provider local-minio --dry-run --json",
 		},
 		Run: a.runStorageMigrate,
 	}

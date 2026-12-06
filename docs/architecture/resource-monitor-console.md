@@ -255,6 +255,28 @@ POST /api/v1/resource-monitor/samples?libraryId=123
 - 只检查当前库有记录且与配置的别名和桶名都匹配的对象存储。`ok / error / unknown` 分别表示探针成功、探针失败和无法核实。历史桶名和缺失配置保持未核实。探针只检查桶的可达性。
 - `unreachableFileCount` 汇总失败桶的可见文件引用，`unknownFileCount` 单列未核实位置的引用。空库返回零值与空数组，统计查询失败返回错误。
 
+### 3.6 导出一个未关联对象
+
+`GET /api/v1/libraries/:libraryId/storage-orphans/image` 返回一张 PNG、JPEG、GIF 或 WebP 图片。`GET /api/v1/libraries/:libraryId/storage-orphans/file` 返回一个二进制文件。两者都可用 `?provider=<alias>` 限定来源。仅资料库所有者可以导出，受保护库需要有效的内容解锁授权。导出只读取数据库和存储桶。
+
+候选对象须属于此库、未软删除、大小为 1 B 至 8 MiB，且没有文件引用或仍有效的上传会话。每次最多检查 64 个，图片优先检查具有图片后缀或图片 MIME 的对象，同组按大小和 ID 升序。返回前核对存储位置、长度、已有校验信息、文件引用和库权限。图片按实际内容识别格式。
+
+成功响应为附件，`X-OmniFlow-Storage-Object-Id` 是存储对象 ID。文件名为 `recovered-<id>.<ext>`，二进制文件扩展名固定为 `.bin`。未找到合适候选返回 404，资料库上锁返回 423，存储暂时不可用返回 503。
+
+### 3.7 挂载未关联对象
+
+`POST /api/v1/libraries/:libraryId/storage-orphans/attach` 接受 JSON 请求体 `{"folderName":"待整理"}`，可用 `?dryRun=true` 预演。所有者须具备写权限，受保护库还需当前授权。服务端在数据库内查找该库各存储的未关联对象，在新建的顶层文件夹中建立节点和引用。MinIO 对象留在原存储位置。
+
+成功结果包含 `attached`、`bytes`、`skipped` 和 `dryRun`，实际建立目录时返回 `folderId`。预演沿用写接口的 dry-run 响应包装。无可挂载对象时返回零个挂载项；有可挂载项且目录名已占用时返回 409。调用方可用资源监测的按库统计核对剩余未关联数。
+
+### 3.8 清理已挂载的核对目录
+
+所有者向 `POST /api/v1/libraries/:libraryId/storage-orphans/cleanup-mounted?dryRun=true` 提交 `{"folderId":100,"deleteBytesFrom":"local-minio","keepBytesFrom":"win-minio"}`。两个别名须不同。该操作核对指定目录及其直接挂载的文件，受保护库沿用设备授权。
+
+预演返回 `plan`、`files`、`catalogRecords`、`localObjects`、`localBytes`、`retainedObjects`、`retainedBytes`、`sharedObjects`、`pending`、`resuming` 和 `dryRun`。`localObjects` 和 `localBytes` 属于指定清理原件的存储。`retainedObjects` 和 `retainedBytes` 属于保留原件的存储。`sharedObjects` 表示清理侧仍需保留的共享对象数量。执行时将查询参数改为 `dryRun=false`，请求体带上预演返回的小写 SHA-256 散列 `plan`。
+
+清理移除核对文件引用，并保留外部文件仍使用的存储记录。数据库事务记录待清理的原件，服务端只在指定清理存储上执行物理删除。若目录内容或策略变化，请重新预演。连接中断或物理清理失败后，可用相同目录 ID、别名再预演。`resuming=true` 时，`pending` 是剩余工作量，传入该预演的 `plan` 可以继续。
+
 ## 4. 统计口径
 
 - `physicalBytes`：按 distinct `storage_objects` 聚合 `content_length`，代表真实对象占用。

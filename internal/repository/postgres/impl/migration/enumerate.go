@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 
 	domain "omniflow-go/internal/domain/migration"
 )
@@ -17,66 +18,65 @@ const activeSubtreeSQL = `
         WHERE n.library_id = ? AND n.deleted_at IS NULL
     )`
 
-// EnumerateStorageObjectsUnderNode 枚举给定 root_node 子树（含自身）下所有 file 类型节点
-// 引用的 distinct storage_object，过滤掉已经位于目标 provider 上的对象。
-//
-// 返回的列表用于入队迁移子项，调用方再据此生成 target_key、计算 total_bytes。
-//
-// 实现使用递归 CTE（与 node_sql.go 同套范式）走 nodes → node_files → storage_objects 三表 join，
-// 集中收口在仓储层。属于 AGENTS.md 数据访问规范允许的递归 / 复杂聚合豁免。
-func (r *MigrationRepository) EnumerateStorageObjectsUnderNode(
-	ctx context.Context,
-	libraryID, rootNodeID int64,
-	excludeProvider string,
-) ([]domain.StorageObjectRef, error) {
-	const querySQL = activeSubtreeSQL + `
-		SELECT DISTINCT
-			so.id            AS storage_object_id,
-			so.provider      AS provider,
-			so.bucket        AS bucket,
-			so.object_key    AS object_key,
-			so.content_length AS content_length,
-			COALESCE(so.content_type, '') AS content_type
-		FROM sub
-		JOIN node_files nf ON nf.file_id = sub.id AND nf.library_id = ?
-		JOIN storage_objects so
-		     ON so.id = nf.storage_object_id
-		    AND so.library_id = ?
-		    AND so.deleted_at IS NULL
-		WHERE so.provider <> ?
-	`
-	type row struct {
-		StorageObjectID int64
-		Provider        string
-		Bucket          string
-		ObjectKey       string
-		ContentLength   int64
-		ContentType     string
-	}
-	var rows []row
-	if err := r.dbWithContext(ctx).
-		Raw(querySQL,
-			rootNodeID, libraryID,
-			libraryID,
-			libraryID,
-			libraryID,
-			excludeProvider,
-		).
-		Scan(&rows).Error; err != nil {
+// EnumerateMigrationRoots 枚举有效起点与各自负责的物理对象。共享对象归属最早选中的起点。
+// 空目录或全在目标 provider 的起点有空列表，已回收和不属于当前库的起点不返回。
+// 在嵌套选中目录处切分子树，使每个节点只访问一次，再沿起点的父子关系传递最先覆盖它的序号。
+func (r *MigrationRepository) EnumerateMigrationRoots(
+	ctx context.Context, libraryID int64, rootNodeIDs []int64, targetProvider string,
+) (map[int64][]domain.StorageObjectRef, error) {
+	const querySQL = `
+		WITH RECURSIVE roots AS (
+			SELECT n.id, n.parent_id, min(request.ord) AS ord
+			FROM jsonb_array_elements_text(?::jsonb) WITH ORDINALITY AS request(id, ord)
+			JOIN nodes n ON n.id = request.id::bigint AND n.library_id = ? AND n.deleted_at IS NULL
+			GROUP BY n.id, n.parent_id
+		), sub AS (
+			SELECT id, ord FROM roots
+			UNION ALL
+			SELECT n.id, s.ord FROM nodes n JOIN sub s ON s.id = n.parent_id
+			LEFT JOIN roots nested ON nested.id = n.id
+			WHERE n.library_id = ? AND n.deleted_at IS NULL AND nested.id IS NULL
+		), root_parents AS (
+			SELECT r.ord, p.ord AS parent_ord FROM roots r LEFT JOIN sub p ON p.id = r.parent_id
+		), owners AS (
+			SELECT ord, ord AS first_ord FROM root_parents WHERE parent_ord IS NULL
+			UNION ALL
+			SELECT r.ord, least(r.ord, o.first_ord)
+			FROM owners o JOIN root_parents r ON r.parent_ord = o.ord
+		), assigned AS (
+			SELECT nf.storage_object_id, min(o.first_ord) AS ord
+			FROM sub s JOIN owners o ON o.ord = s.ord
+			JOIN node_files nf ON nf.file_id = s.id AND nf.library_id = ?
+			GROUP BY nf.storage_object_id
+		), objects AS (
+			SELECT a.ord, so.id AS storage_object_id, so.provider, so.bucket, so.object_key, so.content_length, so.content_type
+			FROM assigned a JOIN storage_objects so ON so.id = a.storage_object_id
+			WHERE so.library_id = ? AND so.deleted_at IS NULL AND so.provider <> ?
+		)
+		SELECT r.id AS root_id, obj.storage_object_id, obj.provider, obj.bucket, obj.object_key, obj.content_length, obj.content_type
+		FROM roots r LEFT JOIN objects obj ON obj.ord = r.ord
+		ORDER BY r.ord, obj.storage_object_id`
+	roots, err := json.Marshal(rootNodeIDs)
+	if err != nil {
 		return nil, err
 	}
-	out := make([]domain.StorageObjectRef, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, domain.StorageObjectRef{
-			StorageObjectID: r.StorageObjectID,
-			Provider:        r.Provider,
-			Bucket:          r.Bucket,
-			ObjectKey:       r.ObjectKey,
-			ContentLength:   r.ContentLength,
-			ContentType:     r.ContentType,
-		})
+	var rows []struct {
+		RootID                  int64
+		domain.StorageObjectRef `gorm:"embedded"`
 	}
-	return out, nil
+	if err := r.dbWithContext(ctx).Raw(querySQL, string(roots), libraryID, libraryID, libraryID, libraryID,
+		targetProvider).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	result := make(map[int64][]domain.StorageObjectRef, len(rootNodeIDs))
+	for _, row := range rows {
+		if row.StorageObjectID == 0 {
+			result[row.RootID] = nil
+			continue
+		}
+		result[row.RootID] = append(result[row.RootID], row.StorageObjectRef)
+	}
+	return result, nil
 }
 
 // CountStorageDistribution 给迁移 dialog 用，
@@ -113,19 +113,25 @@ type ProviderDistribution struct {
 	TotalBytes int64  `json:"total_bytes"`
 }
 
-// CountBucketDistribution 按实际记录的 provider、bucket 统计每个逻辑文件及其已知大小。
-func (r *MigrationRepository) CountBucketDistribution(ctx context.Context, libraryID, rootNodeID int64) ([]domain.BucketFileUsage, error) {
+// CountBucketDistribution 在同一子树快照中按桶统计文件，并计算子目录数。
+func (r *MigrationRepository) CountBucketDistribution(
+	ctx context.Context, libraryID, rootNodeID int64,
+) (*domain.BucketDistribution, error) {
 	const querySQL = activeSubtreeSQL + `
         SELECT COALESCE(BTRIM(so.provider), '') AS provider, COALESCE(BTRIM(so.bucket), '') AS bucket,
             COUNT(*) FILTER (WHERE sub.node_type = 1) AS file_count,
+            COUNT(*) FILTER (WHERE sub.node_type = 0 AND sub.id <> ?) AS subfolder_count,
             COALESCE(SUM(nf.file_size) FILTER (WHERE nf.file_size >= 0), 0) AS total_bytes,
             COUNT(*) FILTER (WHERE sub.node_type = 1 AND (nf.file_size IS NULL OR nf.file_size < 0)) AS unknown_size_file_count
         FROM sub
         LEFT JOIN node_files nf ON sub.node_type = 1 AND nf.file_id = sub.id AND nf.library_id = ?
         LEFT JOIN storage_objects so ON so.id = nf.storage_object_id AND so.library_id = ? AND so.deleted_at IS NULL
         GROUP BY 1, 2 ORDER BY 1, 2`
-	var rows []domain.BucketFileUsage
-	if err := r.dbWithContext(ctx).Raw(querySQL, rootNodeID, libraryID, libraryID, libraryID, libraryID).
+	var rows []struct {
+		domain.BucketFileUsage
+		SubfolderCount int64
+	}
+	if err := r.dbWithContext(ctx).Raw(querySQL, rootNodeID, libraryID, libraryID, rootNodeID, libraryID, libraryID).
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -133,11 +139,12 @@ func (r *MigrationRepository) CountBucketDistribution(ctx context.Context, libra
 		return nil, ErrNotFound
 	}
 	// 有效目录自身参与查询，保证空目录能和不存在的起点区分。仅输出包含文件的分组。
-	files := rows[:0]
+	result := &domain.BucketDistribution{ByBucket: make([]domain.BucketFileUsage, 0, len(rows))}
 	for _, row := range rows {
+		result.SubfolderCount += row.SubfolderCount
 		if row.FileCount > 0 {
-			files = append(files, row)
+			result.ByBucket = append(result.ByBucket, row.BucketFileUsage)
 		}
 	}
-	return files, nil
+	return result, nil
 }

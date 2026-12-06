@@ -13,7 +13,7 @@ import (
 )
 
 func TestReplaceFileStorageConditional(t *testing.T) {
-	for _, scenario := range []string{"match", "stale", "missing-binding", "update-failure"} {
+	for _, scenario := range []string{"match", "stale", "missing-binding", "update-failure", "migrated-during-update"} {
 		t.Run(scenario, func(t *testing.T) {
 			sqlDB, mock, err := sqlmock.New()
 			if err != nil {
@@ -51,6 +51,9 @@ func TestReplaceFileStorageConditional(t *testing.T) {
 					mock.ExpectExec(`UPDATE "nodes"`).WillReturnResult(sqlmock.NewResult(0, 1))
 				}
 			}
+			if scenario == "migrated-during-update" {
+				mock.ExpectExec(`UPDATE "storage_objects"`).WillReturnResult(sqlmock.NewResult(0, 0))
+			}
 			if scenario == "match" {
 				mock.ExpectCommit()
 			} else {
@@ -72,7 +75,7 @@ func TestReplaceFileStorageConditional(t *testing.T) {
 			} else if err == nil {
 				t.Fatal("expected write to fail")
 			}
-			if (scenario == "stale" || scenario == "missing-binding") && !errors.Is(err, ErrConflict) {
+			if (scenario == "stale" || scenario == "missing-binding" || scenario == "migrated-during-update") && !errors.Is(err, ErrConflict) {
 				t.Fatalf("expected conflict, got %v", err)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {

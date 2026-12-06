@@ -525,9 +525,12 @@ func (r *NodeRepository) ReplaceFileStorage(
 
 	// 2. 查找 storage_objects 记录，获取旧 object_key
 	storageObj, err := q.StorageObject.WithContext(ctx).
-		Where(q.StorageObject.ID.Eq(nodeFile.StorageObjectID)).
+		Where(q.StorageObject.ID.Eq(nodeFile.StorageObjectID), q.StorageObject.LibraryID.Eq(toPGInt64(libraryID))).
 		First()
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) && input.ExpectedStorageKey != nil {
+			return "", ErrConflict
+		}
 		return "", fmt.Errorf("find storage_object: %w", mapDBError(err))
 	}
 	oldObjectKey := storageObj.ObjectKey
@@ -536,8 +539,8 @@ func (r *NodeRepository) ReplaceFileStorage(
 	}
 
 	// 3. 更新 storage_objects
-	_, err = q.StorageObject.WithContext(ctx).
-		Where(q.StorageObject.ID.Eq(storageObj.ID)).
+	changed, err := q.StorageObject.WithContext(ctx).
+		Where(q.StorageObject.ID.Eq(storageObj.ID), q.StorageObject.ObjectKey.Eq(oldObjectKey)).
 		Updates(map[string]any{
 			"object_key":     strings.TrimSpace(input.NewObjectKey),
 			"content_length": input.NewFileSize,
@@ -548,6 +551,10 @@ func (r *NodeRepository) ReplaceFileStorage(
 		})
 	if err != nil {
 		return "", fmt.Errorf("update storage_object: %w", mapDBError(err))
+	}
+	if changed.RowsAffected != 1 {
+		// 迁移事务可能在上面的读取和这次更新之间切换引用并软删了旧对象。
+		return "", ErrConflict
 	}
 
 	// 4. 更新 node_files

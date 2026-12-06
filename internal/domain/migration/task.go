@@ -102,3 +102,9 @@ type BucketFileUsage struct {
 	TotalBytes           int64  `json:"totalBytes"`
 	UnknownSizeFileCount int64  `json:"unknownSizeFileCount"`
 }
+
+// BucketDistribution 汇总子树的分桶文件用量和所有层级的子目录数。
+type BucketDistribution struct {
+	ByBucket       []BucketFileUsage `json:"byBucket"`
+	SubfolderCount int64             `json:"subfolderCount"`
+}

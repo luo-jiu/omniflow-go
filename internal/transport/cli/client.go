@@ -19,10 +19,11 @@ import (
 const successCode = "0"
 
 type Client struct {
-	baseURL    string
-	username   string
-	token      string
-	httpClient *http.Client
+	baseURL       string
+	username      string
+	token         string
+	httpClient    *http.Client
+	authorization *cliAuthorization
 }
 
 type APIError struct {
@@ -387,6 +388,18 @@ type MigrationEnqueueResult struct {
 	TargetProvider   string         `json:"targetProvider"`
 	TargetBucket     string         `json:"targetBucket"`
 	StorageObjectIDs []int64        `json:"storageObjectIds"`
+}
+
+type MigrationEnqueueBatchRequest struct {
+	LibraryID      int64   `json:"libraryId"`
+	RootNodeIDs    []int64 `json:"rootNodeIds"`
+	TargetProvider string  `json:"targetProvider"`
+}
+
+type MigrationEnqueueBatchResult struct {
+	Tasks          []MigrationTask `json:"tasks"`
+	PlannedObjects int64           `json:"plannedObjects"`
+	PlannedBytes   int64           `json:"plannedBytes"`
 }
 
 type MigrationListTasksResult struct {
@@ -958,6 +971,8 @@ func (c *Client) PresignedPut(
 	contentLength int64,
 	contentType string,
 ) (string, error) {
+	ctx, release := c.sessionContext(ctx)
+	defer release()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, presignedURL, body)
 	if err != nil {
 		return "", fmt.Errorf("build presigned put request: %w", err)
@@ -1003,6 +1018,31 @@ func (c *Client) MigrationEnqueue(
 		&out,
 	)
 	return out, err
+}
+
+func (c *Client) MigrationEnqueueBatch(
+	ctx context.Context, req MigrationEnqueueBatchRequest, dryRun bool,
+) (MigrationEnqueueBatchResult, error) {
+	out := MigrationEnqueueBatchResult{PlannedObjects: -1, PlannedBytes: -1}
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/migration/tasks/batch",
+		withDryRunQuery(nil, dryRun), req, true, &out)
+	if err != nil {
+		return out, err
+	}
+	if out.PlannedObjects < 0 || out.PlannedBytes < 0 || out.Tasks == nil ||
+		(dryRun && len(out.Tasks) != 0) || (!dryRun && (len(out.Tasks) > 0) != (out.PlannedObjects > 0)) {
+		return out, cliMessageError{key: "error.migration.batchReceipt"}
+	}
+	roots := make(map[int64]bool, len(req.RootNodeIDs))
+	for _, id := range req.RootNodeIDs {
+		roots[id] = true
+	}
+	for _, task := range out.Tasks {
+		if task.ID == "" || !roots[task.RootNodeID] || task.LibraryID != req.LibraryID || task.TargetProvider != req.TargetProvider {
+			return out, cliMessageError{key: "error.migration.batchReceipt"}
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) MigrationListTasks(
@@ -1078,7 +1118,8 @@ func (c *Client) StorageDistribution(
 
 // BucketFileDistribution 是节点属性使用的文件数和字节统计，按 provider 与 bucket 区分。
 type BucketFileDistribution struct {
-	ByBucket []domainmigration.BucketFileUsage `json:"byBucket"`
+	ByBucket       []domainmigration.BucketFileUsage `json:"byBucket"`
+	SubfolderCount *int64                            `json:"subfolderCount,omitempty"`
 }
 
 // BucketDistribution 读取文件分布，并识别尚不支持该分组的旧服务端。
@@ -1152,6 +1193,8 @@ func (c *Client) doJSON(
 	needAuth bool,
 	out any,
 ) error {
+	ctx, release := c.sessionContext(ctx)
+	defer release()
 	endpoint := c.baseURL + apiPath
 	if len(query) > 0 {
 		endpoint = endpoint + "?" + query.Encode()
@@ -1177,11 +1220,9 @@ func (c *Client) doJSON(
 	}
 
 	if needAuth {
-		if c.username == "" || c.token == "" {
-			return fmt.Errorf("missing login session, run `of auth login` first")
+		if err := c.authenticateAPIRequest(req, apiPath); err != nil {
+			return err
 		}
-		req.Header.Set("username", c.username)
-		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 
 	resp, err := c.httpClient.Do(req)
@@ -1189,6 +1230,9 @@ func (c *Client) doJSON(
 		return fmt.Errorf("request api: %w", err)
 	}
 	defer resp.Body.Close()
+	if c.authorization != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return &APIError{StatusCode: resp.StatusCode}
+	}
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -1227,6 +1271,18 @@ func (c *Client) doJSON(
 	}
 	if err := json.Unmarshal(envelope.Data, out); err != nil {
 		return fmt.Errorf("decode response data: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) authenticateAPIRequest(req *http.Request, apiPath string) error {
+	if c.username == "" || c.token == "" {
+		return cliMessageError{key: "error.noSession"}
+	}
+	req.Header.Set("username", c.username)
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.authorization != nil && strings.HasPrefix(apiPath, "/api/v1/") {
+		req.Header.Set("X-OmniFlow-Library-Unlock", c.authorization.token)
 	}
 	return nil
 }

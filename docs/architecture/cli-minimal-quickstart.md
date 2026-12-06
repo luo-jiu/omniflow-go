@@ -35,6 +35,30 @@ of fs browse --library-id 3 --mode search --tag-ids 6,14 --tag-match-mode ALL --
 
 查询或修改绑定支持 `--node-id` 或 `--path`。查看侧栏快捷色点时，前七项的排列属于桌面端本机偏好。命令行的 `tag update --sort-order` 修改库标签定义上的排序字段。见[节点标签增量契约](node-tag-delta.md)。
 
+## 受保护资料库的临时授权
+
+在已登记设备的 Mac 上使用同一服务和账号登录 OmniFlow 和 CLI。运行以下命令后，核对桌面弹窗中的六位码，并按系统提示验证。
+
+```bash
+of lib session --library-id 3
+```
+
+在同一前台会话内逐行输入命令。包含空格的路径可使用 JSON 字符串数组，示例如下。
+
+```text
+lib tree-revision --library-id 3 --json
+["fs","path","resolve","--library-id","3","--path","/测试/含 空格"]
+exit
+```
+
+要检查一个未关联文件节点的存储对象，在会话中输入 `storage recover-image --library-id 3 --provider local-minio --output-dir /path/to/downloads --json`。没有合适的图片时，可改用 `storage recover-file` 导出一个二进制文件。输出目录须已存在。结果文件名使用存储对象 ID，例如 `recovered-76.png`。`--dry-run` 读取并检查同一份内容，只返回预计写入的位置和字节数。
+
+要在资料库根目录整理各存储上的未关联对象，在会话中输入 `storage attach-orphans --library-id 3 --folder-name 待整理 --dry-run --json`。预演会返回可挂载文件数、总字节数和跳过数。去掉 `--dry-run` 会建立目录和文件引用，文件内容留在原存储桶。
+
+核对挂载目录后，可用 `storage cleanup-mounted --library-id 3 --folder-id 100 --delete-bytes-from local-minio --keep-bytes-from win-minio --dry-run --json` 预演。确认返回的数量和存储策略后，将 `--dry-run` 换成 `--plan <预演返回的散列>` 执行。如执行中断，请用原目录 ID 和相同的别名重新预演，核对待处理数量和计划。
+
+授权仅供该会话读写指定资料库，最长 30 分钟。输入 `exit`、结束标准输入、按 Ctrl+C 或在桌面撤销都会结束授权。脚本可逐行写入标准输入，输出沿用各命令原有格式，确认码和会话提示写入标准错误。
+
 ## 分页浏览与搜索元数据
 
 下面的 `3` 仅为示例，测试须换成非第一个资料库的实际 ID：
@@ -109,7 +133,7 @@ of fs rename --node-id <id> --name <new_name> --ext png --dry-run
 ./bin/of browser-bookmark move --id <id> [--parent-id <id>] [--before-id <id>|--after-id <id>] [--dry-run] [--json]
 ./bin/of browser-bookmark rm --id <id> [--dry-run] [--json]
 ./bin/of upload file --library-id <id> --file <path> [--parent-id <id>] [--storage-provider <id>] [--conflict-policy <error|auto_rename|replace>] [--content-type <type>] [--json]
-./bin/of storage migrate --library-id <id> --node-id <id> --target-provider <alias> [--dry-run] [--json]
+./bin/of storage migrate --library-id <id> (--node-id <id>|--node-ids <id,id,...>) --target-provider <alias> [--dry-run] [--json]
 ./bin/of storage distribution --library-id <id> --node-id <id> [--group-by provider|bucket] [--json]
 ./bin/of storage migration ls [--library-id <id>] [--status running,pending] [--limit <n>] [--json]
 ./bin/of storage migration status --task-id <id> [--items] [--json]

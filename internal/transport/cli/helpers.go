@@ -115,6 +115,12 @@ func apiErrorMessageKey(err *APIError) messageKey {
 }
 
 func (a *App) resolveClient(baseURL string, needAuth bool) (Session, *Client, error) {
+	if a.authorization != nil {
+		if strings.TrimSpace(baseURL) != "" && normalizeBaseURL(baseURL) != a.authorization.session.BaseURL {
+			return Session{}, nil, cliMessageError{key: "error.cliSession.identity"}
+		}
+		baseURL = a.authorization.session.BaseURL
+	}
 	session, err := ResolveSession(baseURL)
 	if err != nil {
 		return Session{}, nil, err
@@ -124,8 +130,13 @@ func (a *App) resolveClient(baseURL string, needAuth bool) (Session, *Client, er
 			return Session{}, nil, err
 		}
 	}
-	client := NewClient(session.BaseURL, session.Username, session.Token)
-	return session, client, nil
+	if grant := a.authorization; grant != nil {
+		if grant.session != session || grant.ctx.Err() != nil {
+			return Session{}, nil, cliMessageError{key: "error.cliSession.identity"}
+		}
+		return session, grant.client(), nil
+	}
+	return session, NewClient(session.BaseURL, session.Username, session.Token), nil
 }
 
 func ensureSession(session Session) error {

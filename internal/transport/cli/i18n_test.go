@@ -116,7 +116,7 @@ func TestCLIApiErrorLocaleKeepsMachineOutputAndUnknownDiagnostics(t *testing.T) 
 			"An item with this name already exists in this folder.", "同一目录下已存在同名节点",
 			"request failed: 同一目录下已存在同名节点 (code=A000001 http=409)", 409},
 		{"locked", `{"code":"LIBRARY_LOCKED","message":"library is locked","data":null,"request_id":"fixture"}`,
-			"The library is locked. Unlock it in the desktop app.", "资料库已锁定",
+			"Library locked. Run of lib session --library-id <id> to request access.", "资料库已锁定",
 			"request failed: library is locked (code=LIBRARY_LOCKED http=423)", 423},
 		{"unknown reason", `{"code":"A000001","message":"stale version","data":null,"request_id":"fixture","reason":"FUTURE_REASON"}`,
 			"The operation failed (stale version).", "操作失败（stale version）。", "request failed: stale version (code=A000001 http=409)", 409},
@@ -256,9 +256,9 @@ func TestWrappedCLIApiErrorsKeepContextAndMachineOutput(t *testing.T) {
 		},
 		{
 			name: "upload", args: []string{"upload", "file", "--file", localFile},
-			english: "error: upload init: The library is locked. Unlock it in the desktop app. " +
+			english: "error: upload init: Library locked. Run of lib session --library-id <id> to request access. " +
 				"(code=LIBRARY_LOCKED http=423 request_id=upload-req)\n",
-			chinese: "error: 初始化上传: 资料库已锁定，请在桌面应用中解锁。 (code=LIBRARY_LOCKED http=423 request_id=upload-req)\n",
+			chinese: "error: 初始化上传: 资料库已锁定，请运行 of lib session --library-id <id> 请求授权。 (code=LIBRARY_LOCKED http=423 request_id=upload-req)\n",
 			machine: "error: upload init: request failed: library locked on server (code=LIBRARY_LOCKED http=423)\n",
 		},
 	} {

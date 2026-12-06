@@ -14,6 +14,7 @@ import (
 const (
 	challengeLifetime  = time.Minute
 	grantLifetime      = 5 * time.Minute
+	cliSessionLifetime = 30 * time.Minute
 	maxUnlockRecords   = 4096
 	maxScopeChallenges = 8
 	maxUnlockProofs    = 16
@@ -81,6 +82,7 @@ type LibraryChallenge struct {
 type libraryGrant struct {
 	scope     LibraryUnlockScope
 	expiresAt time.Time
+	renewable bool
 }
 
 // LibraryUnlocks stores bounded, short-lived challenges and grants in the server process.
@@ -173,6 +175,15 @@ func (s *LibraryUnlocks) TakeChallenge(id string, ownerID, libraryID uint64, dry
 
 // IssueGrant returns an opaque grant for exactly the verified scope.
 func (s *LibraryUnlocks) IssueGrant(scope LibraryUnlockScope) (string, time.Time, error) {
+	return s.issueGrant(scope, grantLifetime, true)
+}
+
+// IssueCLISessionGrant 为当前 CLI 会话单独签发固定到期的授权。
+func (s *LibraryUnlocks) IssueCLISessionGrant(scope LibraryUnlockScope) (string, time.Time, error) {
+	return s.issueGrant(scope, cliSessionLifetime, false)
+}
+
+func (s *LibraryUnlocks) issueGrant(scope LibraryUnlockScope, lifetime time.Duration, renewable bool) (string, time.Time, error) {
 	token, err := randomUnlockToken()
 	if err != nil {
 		return "", time.Time{}, err
@@ -184,8 +195,8 @@ func (s *LibraryUnlocks) IssueGrant(scope LibraryUnlockScope) (string, time.Time
 	if len(s.grants) == maxUnlockRecords {
 		return "", time.Time{}, ErrLibraryUnlockBusy
 	}
-	expiresAt := now.Add(grantLifetime).UTC()
-	s.grants[sha256.Sum256([]byte(token))] = libraryGrant{scope: scope, expiresAt: expiresAt}
+	expiresAt := now.Add(lifetime).UTC()
+	s.grants[sha256.Sum256([]byte(token))] = libraryGrant{scope: scope, expiresAt: expiresAt, renewable: renewable}
 	return token, expiresAt, nil
 }
 
@@ -218,7 +229,7 @@ func (s *LibraryUnlocks) RenewGrant(ctx context.Context, scope LibraryUnlockScop
 	defer s.mutex.Unlock()
 	grant := s.grants[key]
 	now := s.now()
-	if grant.scope != scope || !now.Before(grant.expiresAt) {
+	if !grant.renewable || grant.scope != scope || !now.Before(grant.expiresAt) {
 		return "", time.Time{}, ErrLibraryLocked
 	}
 	grant.expiresAt = now.Add(grantLifetime).UTC()

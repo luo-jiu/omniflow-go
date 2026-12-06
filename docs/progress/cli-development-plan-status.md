@@ -1,5 +1,15 @@
 # CLI 开发计划与进度台账
 
+`storage migrate --node-ids` 支持在同一批次迁移文件和文件夹，返回去重计划与任务列表，提供 dry-run 和 JSON 输出。单节点命令继续使用 `--node-id`。
+
+`storage recover-image` 和 `storage recover-file` 可从已获授权的资料库导出单个未关联节点的小对象到本机。两者按资料库、存储别名和 8 MiB 上限筛选，复用前台会话授权，提供 dry-run 和 JSON 输出。
+
+`storage attach-orphans` 通过元数据将同库各存储的未挂载对象关联到新的顶层文件夹，支持设备授权、dry-run 和汇总 JSON。
+
+`storage cleanup-mounted` 支持核对目录清理预演、按计划执行和中断后核对，复用资料库授权。
+
+`lib session` 已接入 macOS 桌面系统验证。CLI 在前台进程内复用单库临时读写授权，命令、退出方式与脚本输入约定见[最小使用文档](../architecture/cli-minimal-quickstart.md#受保护资料库的临时授权)。
+
 B0 已接入双语帮助、主要操作摘要和业务失败提示。异步复制与上传保留错误阶段、操作 ID 及可用的请求 ID。未知原因显示通用操作提示并保留诊断。命令语法、`--json`、`fs read` 原文及退出码按既有契约。按 [后端国际化规范](../architecture/internationalization.md) 维护两套嵌入式消息目录。
 
 `lib tree-revision` 可以查看指定资料库的目录和标签变更版本，方便核对 CLI 写入后桌面端的刷新。

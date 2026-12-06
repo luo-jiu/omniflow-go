@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
+	"strconv"
 	"strings"
 )
 
@@ -13,13 +15,15 @@ func (a *App) runStorageMigrate(args []string) error {
 		baseURL        string
 		libraryID      int64
 		nodeID         int64
+		nodeIDsRaw     string
 		targetProvider string
 		dryRun         bool
 		jsonOut        bool
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.Int64Var(&libraryID, "library-id", 0, "library id (required)")
-	fs.Int64Var(&nodeID, "node-id", 0, "root node id (required)")
+	fs.Int64Var(&nodeID, "node-id", 0, "root node id")
+	fs.StringVar(&nodeIDsRaw, "node-ids", "", "comma-separated root node IDs")
 	fs.StringVar(&targetProvider, "target-provider", "", "target provider alias (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
@@ -31,14 +35,36 @@ func (a *App) runStorageMigrate(args []string) error {
 	}
 
 	if libraryID <= 0 {
-		return errors.New("`--library-id` is required and must be > 0")
+		return cliMessageError{key: "error.migration.libraryID"}
 	}
-	if nodeID <= 0 {
-		return errors.New("`--node-id` is required and must be > 0")
+	var single, batch bool
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "node-id" {
+			single = true
+		}
+		if f.Name == "node-ids" {
+			batch = true
+		}
+	})
+	if single == batch {
+		return cliMessageError{key: "error.migration.selectRoots"}
+	}
+	if single && nodeID <= 0 {
+		return cliMessageError{key: "error.migration.nodeID"}
+	}
+	var rootIDs []int64
+	if batch {
+		for _, part := range strings.Split(nodeIDsRaw, ",") {
+			id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+			if err != nil || id <= 0 {
+				return cliMessageError{key: "error.migration.nodeIDs"}
+			}
+			rootIDs = append(rootIDs, id)
+		}
 	}
 	targetProvider = strings.TrimSpace(targetProvider)
 	if targetProvider == "" {
-		return errors.New("`--target-provider` is required")
+		return cliMessageError{key: "error.migration.target"}
 	}
 
 	_, client, err := a.resolveClient(baseURL, true)
@@ -46,6 +72,26 @@ func (a *App) runStorageMigrate(args []string) error {
 		return err
 	}
 
+	if batch {
+		result, err := client.MigrationEnqueueBatch(context.Background(), MigrationEnqueueBatchRequest{
+			LibraryID: libraryID, RootNodeIDs: rootIDs, TargetProvider: targetProvider,
+		}, dryRun)
+		if err != nil {
+			return err
+		}
+		if jsonOut {
+			return a.printJSON(result)
+		}
+		key := messageKey("output.migration.batch.queued")
+		if dryRun {
+			key = "output.migration.batch.preview"
+		}
+		a.printMessage(key, messageArgs{
+			"tasks": len(result.Tasks), "objects": result.PlannedObjects,
+			"bytes": result.PlannedBytes, "provider": targetProvider,
+		})
+		return nil
+	}
 	result, err := client.MigrationEnqueue(context.Background(), MigrationEnqueueRequest{
 		LibraryID:      libraryID,
 		RootNodeID:     nodeID,
@@ -298,6 +344,9 @@ func (a *App) runStorageDistribution(args []string) error {
 		}
 		if jsonOut {
 			return a.printJSON(dist)
+		}
+		if dist.SubfolderCount != nil {
+			a.printMessage("output.storage.distribution.subfolders", messageArgs{"count": *dist.SubfolderCount})
 		}
 		if len(dist.ByBucket) == 0 {
 			a.printMessage("output.storage.distribution.noFiles", nil)

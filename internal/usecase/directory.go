@@ -316,7 +316,8 @@ func (u *DirectoryUseCase) UpdateFileContent(
 	}
 
 	oldKey, err := u.nodes.ReplaceFileStorage(ctx, cmd.NodeID, cmd.LibraryID, repository.ReplaceFileStorageInput{
-		ExpectedStorageKey: cmd.ExpectedStorageKey,
+		// 上传期间存储迁移可能切走源文件；提交时核对实际选择存储时的版本。
+		ExpectedStorageKey: &node.StorageKey,
 		NewObjectKey:       newStorageKey,
 		NewFileSize:        cmd.FileSize,
 		NewContentType:     contentType,

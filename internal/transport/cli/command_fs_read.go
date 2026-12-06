@@ -70,6 +70,8 @@ func (c *Client) readTextFile(ctx context.Context, libraryID, nodeID uint64) ([]
 	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/directory/link", query, nil, true, &link); err != nil {
 		return nil, err
 	}
+	ctx, release := c.sessionContext(ctx)
+	defer release()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil || req.URL.Host == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") || req.URL.User != nil {
 		return nil, errors.New("invalid file content link")

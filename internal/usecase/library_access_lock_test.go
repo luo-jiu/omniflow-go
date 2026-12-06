@@ -147,3 +147,61 @@ func TestLibraryAccessLockRejectsWrongDeviceAndCannotReplayChallenge(t *testing.
 		t.Fatal(err)
 	}
 }
+
+func TestLibraryCLISessionRequiresCurrentRegisteredDevice(t *testing.T) {
+	u, mock := newLibraryAccessLockFixture(t)
+	ctx := context.Background()
+	owner := actor.Actor{ID: "42", Kind: actor.KindUser}
+	device := createLibraryLockTestKey(t)
+	publicKey := elliptic.Marshal(device.Curve, device.X, device.Y)
+	expectLibraryAccessPolicy(mock, nil, 0)
+	if _, _, err := u.CreateLibraryAccessChallenge(ctx, owner, 7, libraryLockCLISession, nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("unprotected library accepted session authorization: %v", err)
+	}
+	expectLibraryAccessPolicy(mock, publicKey, 4)
+	if _, _, err := u.CreateLibraryAccessChallenge(ctx, owner, 7, libraryLockCLISession, publicKey); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("client-supplied key: %v", err)
+	}
+	for _, tc := range []struct {
+		key            *ecdsa.PrivateKey
+		currentVersion int64
+	}{
+		{createLibraryLockTestKey(t), 4},
+		{device, 5},
+	} {
+		expectLibraryAccessPolicy(mock, publicKey, 4)
+		id, challenge, err := u.CreateLibraryAccessChallenge(ctx, owner, 7, libraryLockCLISession, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectLibraryAccessPolicy(mock, publicKey, tc.currentVersion)
+		_, err = u.VerifyLibraryAccessChallenge(ctx, owner, 7, id, signLibraryLockTestChallenge(t, tc.key, challenge), false)
+		if !errors.Is(err, authz.ErrLibraryChallenge) {
+			t.Fatalf("wrong device or changed policy accepted: %v", err)
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLibraryAccessVerificationRejectsUnknownStoredAction(t *testing.T) {
+	u, mock := newLibraryAccessLockFixture(t)
+	ctx := context.Background()
+	owner := actor.Actor{ID: "42", Kind: actor.KindUser}
+	device := createLibraryLockTestKey(t)
+	publicKey := elliptic.Marshal(device.Curve, device.X, device.Y)
+	scope := authz.LibraryUnlockScope{OwnerID: 42, LibraryID: 7, Version: 4}
+	id, nonce, err := u.unlocks.NewChallenge(scope, "unknown-action", publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectLibraryAccessPolicy(mock, publicKey, 4)
+	_, err = u.VerifyLibraryAccessChallenge(ctx, owner, 7, id, signLibraryLockTestChallenge(t, device, nonce), false)
+	if !errors.Is(err, authz.ErrLibraryChallenge) {
+		t.Fatalf("unknown action: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

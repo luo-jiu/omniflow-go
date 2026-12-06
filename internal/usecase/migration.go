@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"omniflow-go/internal/actor"
@@ -17,8 +17,6 @@ import (
 	"omniflow-go/internal/repository"
 	migrationpg "omniflow-go/internal/repository/postgres/impl/migration"
 	"omniflow-go/internal/storage"
-
-	"github.com/google/uuid"
 )
 
 // EnqueueMigrationCommand 创建迁移任务的入参。
@@ -50,12 +48,18 @@ type EnqueueMigrationResult struct {
 
 // MigrationUseCase 编排存储迁移业务流程：枚举 → 建任务 → worker 抢任务 → 切引用 → 删源。
 type MigrationUseCase struct {
-	repo       *repository.MigrationRepository
-	registry   *storage.StorageRegistry
-	authorizer authz.Authorizer
-	auditLog   audit.Sink
-	tx         repository.Transactor
-	cfg        *config.Config
+	repo        *repository.MigrationRepository
+	registry    *storage.StorageRegistry
+	authorizer  authz.Authorizer
+	auditLog    audit.Sink
+	tx          repository.Transactor
+	cfg         *config.Config
+	activeItems sync.Map // 子项 ID → migrationItemRun，仅用于中断本进程的在途 I/O。
+}
+
+type migrationItemRun struct {
+	taskID string
+	cancel context.CancelFunc
 }
 
 // NewMigrationUseCase 构造迁移 UC。
@@ -79,132 +83,51 @@ func NewMigrationUseCase(
 
 // Enqueue 创建迁移任务。
 func (u *MigrationUseCase) Enqueue(ctx context.Context, cmd EnqueueMigrationCommand) (EnqueueMigrationResult, error) {
-	if u.repo == nil || u.registry == nil || u.tx == nil {
-		return EnqueueMigrationResult{}, fmt.Errorf("%w: migration not configured", ErrInvalidArgument)
-	}
-	if cmd.LibraryID <= 0 || cmd.RootNodeID <= 0 {
+	if cmd.RootNodeID <= 0 || cmd.LibraryID <= 0 {
 		return EnqueueMigrationResult{}, fmt.Errorf("%w: libraryId and rootNodeId are required", ErrInvalidArgument)
 	}
-	target := strings.TrimSpace(cmd.TargetProvider)
-	if target == "" {
-		return EnqueueMigrationResult{}, fmt.Errorf("%w: targetProvider is required", ErrInvalidArgument)
+	selection := EnqueueMigrationBatchCommand{
+		Actor: cmd.Actor, LibraryID: cmd.LibraryID, RootNodeIDs: []int64{cmd.RootNodeID},
+		TargetProvider: cmd.TargetProvider, DryRun: cmd.DryRun,
 	}
-
-	if err := u.authorize(ctx, cmd.Actor, uint64(cmd.LibraryID), authz.ActionWrite); err != nil {
+	plans, bucket, err := u.planMigration(ctx, selection)
+	if err != nil {
 		return EnqueueMigrationResult{}, err
 	}
-
-	targetStore, err := u.registry.Get(target)
-	if err != nil {
-		return EnqueueMigrationResult{}, fmt.Errorf("%w: storage provider %q: %v", ErrInvalidArgument, target, err)
+	plan := plans[0]
+	target := plan.task.TargetProvider
+	result := EnqueueMigrationResult{
+		DryRun: cmd.DryRun, TargetProvider: target, TargetBucket: bucket,
+		PlannedObjects: plan.task.TotalObjects, PlannedBytes: plan.task.TotalBytes,
+		StorageObjectIDs: make([]int64, 0, len(plan.items)),
 	}
-
-	// 直传 MinIO 链路 / node 创建链路写入 storage_objects.provider 用的是 alias（如 win-minio / local-minio），
-	// 而非旧的 type 值（MINIO）。迁移侧必须保持同样口径，否则新插入的行会被认成"未知 provider"导致后续无法解析。
-	refs, err := u.repo.EnumerateStorageObjectsUnderNode(ctx, cmd.LibraryID, cmd.RootNodeID, target)
-	if err != nil {
-		return EnqueueMigrationResult{}, fmt.Errorf("enumerate storage objects: %w", err)
+	for _, item := range plan.items {
+		result.StorageObjectIDs = append(result.StorageObjectIDs, item.StorageObjectID)
 	}
-
-	totalObjects := int32(len(refs))
-	var totalBytes int64
-	storageIDs := make([]int64, 0, len(refs))
-	items := make([]migrationpg.CreateItemInput, 0, len(refs))
-	for _, ref := range refs {
-		totalBytes += ref.ContentLength
-		storageIDs = append(storageIDs, ref.StorageObjectID)
-		ext := path.Ext(ref.ObjectKey)
-		targetKey := fmt.Sprintf("libraries/%d/%s%s", cmd.LibraryID, uuid.NewString(), ext)
-		items = append(items, migrationpg.CreateItemInput{
-			StorageObjectID: ref.StorageObjectID,
-			SourceProvider:  ref.Provider,
-			SourceBucket:    ref.Bucket,
-			SourceKey:       ref.ObjectKey,
-			TargetKey:       targetKey,
-			FileSize:        ref.ContentLength,
-		})
-	}
-
 	if cmd.DryRun {
+		result.Task = domainmigration.Task{
+			ActorID: cmd.Actor.ID, LibraryID: cmd.LibraryID, RootNodeID: cmd.RootNodeID,
+			TargetProvider: target, Status: domainmigration.TaskStatusPending,
+			TotalObjects: result.PlannedObjects, TotalBytes: result.PlannedBytes,
+		}
 		_ = u.writeAudit(ctx, cmd.Actor, "migration.enqueue", true, map[string]any{
-			"mode":            "dry-run",
-			"library_id":      cmd.LibraryID,
-			"root_node_id":    cmd.RootNodeID,
-			"target_provider": target,
-			"planned_objects": totalObjects,
-			"planned_bytes":   totalBytes,
+			"mode": "dry-run", "library_id": cmd.LibraryID, "root_node_id": cmd.RootNodeID,
+			"target_provider": target, "planned_objects": result.PlannedObjects, "planned_bytes": result.PlannedBytes,
 		})
-		return EnqueueMigrationResult{
-			DryRun: true,
-			Task: domainmigration.Task{
-				ActorID:        cmd.Actor.ID,
-				LibraryID:      cmd.LibraryID,
-				RootNodeID:     cmd.RootNodeID,
-				TargetProvider: target,
-				Status:         domainmigration.TaskStatusPending,
-				TotalObjects:   totalObjects,
-				TotalBytes:     totalBytes,
-			},
-			TargetProvider:   target,
-			TargetBucket:     targetStore.Bucket(),
-			PlannedObjects:   totalObjects,
-			PlannedBytes:     totalBytes,
-			StorageObjectIDs: storageIDs,
-		}, nil
+		return result, nil
 	}
-
-	if totalObjects == 0 {
+	if len(plan.items) == 0 {
 		return EnqueueMigrationResult{}, fmt.Errorf("%w: no storage objects to migrate (already on %s or empty)", ErrInvalidArgument, target)
 	}
-
-	taskID := uuid.NewString()
-	var task domainmigration.Task
-	err = u.tx.WithinTx(ctx, func(txCtx context.Context) error {
-		var createErr error
-		task, createErr = u.repo.CreateTaskWithItems(txCtx, migrationpg.CreateTaskInput{
-			ID:             taskID,
-			ActorID:        cmd.Actor.ID,
-			LibraryID:      cmd.LibraryID,
-			RootNodeID:     cmd.RootNodeID,
-			TargetProvider: target,
-			TotalObjects:   totalObjects,
-			TotalBytes:     totalBytes,
-		}, items)
-		return createErr
-	})
+	tasks, err := u.createMigrationTasks(ctx, cmd.Actor, plans)
 	if err != nil {
-		return EnqueueMigrationResult{}, fmt.Errorf("create migration task: %w", err)
+		return EnqueueMigrationResult{}, err
 	}
-
-	_ = u.writeAudit(ctx, cmd.Actor, "migration.enqueue", true, map[string]any{
-		"mode":            "execute",
-		"task_id":         taskID,
-		"library_id":      cmd.LibraryID,
-		"root_node_id":    cmd.RootNodeID,
-		"target_provider": target,
-		"total_objects":   totalObjects,
-		"total_bytes":     totalBytes,
-	})
-	slog.InfoContext(ctx, "migration.enqueue",
-		"task_id", taskID,
-		"library_id", cmd.LibraryID,
-		"target_provider", target,
-		"total_objects", totalObjects,
-		"total_bytes", totalBytes,
-	)
-
-	return EnqueueMigrationResult{
-		Task:             task,
-		TargetProvider:   target,
-		TargetBucket:     targetStore.Bucket(),
-		PlannedObjects:   totalObjects,
-		PlannedBytes:     totalBytes,
-		StorageObjectIDs: storageIDs,
-	}, nil
+	result.Task = tasks[0]
+	return result, nil
 }
 
-// Cancel 取消迁移任务：状态置 canceled，剩余 pending 子项一次性置 skipped。
-// 已 running 子项让 worker 自然结束；已 done 子项不回滚。
+// Cancel 将任务和未完成子项一起结束。已经切换引用的对象保留其迁移结果。
 func (u *MigrationUseCase) Cancel(ctx context.Context, principal actor.Actor, taskID string) error {
 	task, err := u.loadTask(ctx, principal, taskID)
 	if err != nil {
@@ -214,12 +137,29 @@ func (u *MigrationUseCase) Cancel(ctx context.Context, principal actor.Actor, ta
 		return fmt.Errorf("%w: task already terminal: %s", ErrConflict, task.Status)
 	}
 
-	if _, err := u.repo.UpdateTaskStatus(ctx, task.ID, domainmigration.TaskStatusCanceled, "canceled by user"); err != nil {
-		return fmt.Errorf("update task status: %w", err)
+	if err := u.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		changed, err := u.repo.FinishTask(txCtx, task.ID, domainmigration.TaskStatusCanceled)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return fmt.Errorf("%w: task already terminal", ErrConflict)
+		}
+		skipped, err := u.repo.SkipUnfinishedItemsForTask(txCtx, task.ID, "task canceled")
+		if err != nil {
+			return err
+		}
+		return u.repo.IncrementProgress(txCtx, task.ID, domainmigration.ProgressDelta{SkippedObjects: int32(skipped)})
+	}); err != nil {
+		return fmt.Errorf("cancel migration: %w", err)
 	}
-	if _, err := u.repo.SkipPendingItemsForTask(ctx, task.ID, "task canceled"); err != nil {
-		slog.WarnContext(ctx, "migration.cancel.skip_pending_failed", "task_id", task.ID, "error", err)
-	}
+	u.activeItems.Range(func(_, value any) bool {
+		run := value.(migrationItemRun)
+		if run.taskID == task.ID {
+			run.cancel()
+		}
+		return true
+	})
 
 	_ = u.writeAudit(ctx, principal, "migration.cancel", true, map[string]any{
 		"task_id":    task.ID,
@@ -266,16 +206,18 @@ func (u *MigrationUseCase) StorageDistribution(ctx context.Context, principal ac
 	return u.repo.CountStorageDistribution(ctx, libraryID, rootNodeID)
 }
 
-// BucketDistribution 返回节点下有效文件的记录位置，无需访问对象存储。
-func (u *MigrationUseCase) BucketDistribution(ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64) ([]domainmigration.BucketFileUsage, error) {
+// BucketDistribution 返回节点的子目录数及有效文件的记录位置，无需访问对象存储。
+func (u *MigrationUseCase) BucketDistribution(
+	ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64,
+) (*domainmigration.BucketDistribution, error) {
 	if err := u.authorizeDistribution(ctx, principal, libraryID, rootNodeID); err != nil {
 		return nil, err
 	}
-	rows, err := u.repo.CountBucketDistribution(ctx, libraryID, rootNodeID)
+	result, err := u.repo.CountBucketDistribution(ctx, libraryID, rootNodeID)
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil, ErrNotFound
 	}
-	return rows, err
+	return result, err
 }
 
 func (u *MigrationUseCase) authorizeDistribution(ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64) error {
@@ -336,16 +278,17 @@ func (u *MigrationUseCase) writeAudit(ctx context.Context, principal actor.Actor
 // 流程：复制 → 校验 → 在事务内交换 storage_object 引用 → 标记 done → 异步删源（best effort）。
 // 任何步骤失败都会标记 item failed 并把错误写到 error_message，不影响其他子项。
 func (u *MigrationUseCase) processItem(ctx context.Context, item domainmigration.TaskItem) error {
+	ctx, cancel := context.WithCancel(ctx)
+	u.activeItems.Store(item.ID, migrationItemRun{taskID: item.TaskID, cancel: cancel})
+	defer func() {
+		u.activeItems.Delete(item.ID)
+		cancel()
+	}()
 	task, err := u.repo.GetTask(ctx, item.TaskID)
 	if err != nil {
-		// task 找不到属于异常状态，子项无法继续处理。
-		_ = u.repo.MarkItemFailed(ctx, item.ID, fmt.Sprintf("get task: %v", err))
-		return err
+		return u.failItem(ctx, item, fmt.Errorf("get task: %w", err))
 	}
 	if task.IsTerminal() {
-		// 任务已被取消或已结束：把 running 子项也置为 skipped，不真实搬运。
-		_ = u.repo.MarkItemSkipped(ctx, item.ID, fmt.Sprintf("task already %s", task.Status))
-		_ = u.repo.IncrementProgress(ctx, item.TaskID, domainmigration.ProgressDelta{SkippedObjects: 1})
 		return nil
 	}
 
@@ -353,6 +296,9 @@ func (u *MigrationUseCase) processItem(ctx context.Context, item domainmigration
 	sourceStore, err := u.registry.Get(item.SourceProvider)
 	if err != nil {
 		return u.failItem(ctx, item, fmt.Errorf("source provider %q: %w", item.SourceProvider, err))
+	}
+	if sourceStore.Bucket() != item.SourceBucket {
+		return u.failItem(ctx, item, errors.New("source bucket differs from configured provider"))
 	}
 	targetStore, err := u.registry.Get(task.TargetProvider)
 	if err != nil {
@@ -370,27 +316,43 @@ func (u *MigrationUseCase) processItem(ctx context.Context, item domainmigration
 	if contentType == "" {
 		contentType = defaultUploadContentType
 	}
-	if err := targetStore.Upload(ctx, item.TargetKey, srcReader, srcInfo.Size, contentType); err != nil {
+	progress := newMigrationProgressReader(srcReader, item.FileSize, func(delta int64) error {
+		return u.repo.RecordStreamedBytes(ctx, task.ID, delta)
+	})
+	if err := targetStore.Upload(ctx, item.TargetKey, progress, srcInfo.Size, contentType); err != nil {
+		// 即使上传回执丢失，子项独有的目标 key 此时也还未绑定到任何文件。
+		_ = deleteMigrationObject(ctx, targetStore, item.TargetKey)
 		return u.failItem(ctx, item, fmt.Errorf("upload to target: %w", err))
 	}
 
 	// 3. 校验：HEAD 目标对象，比对大小是否一致。
 	targetInfo, err := targetStore.StatObject(ctx, item.TargetKey)
 	if err != nil {
-		_ = targetStore.Delete(context.Background(), item.TargetKey)
+		_ = deleteMigrationObject(ctx, targetStore, item.TargetKey)
 		return u.failItem(ctx, item, fmt.Errorf("stat target object: %w", err))
 	}
 	if targetInfo.Size != item.FileSize {
-		_ = targetStore.Delete(context.Background(), item.TargetKey)
+		_ = deleteMigrationObject(ctx, targetStore, item.TargetKey)
 		return u.failItem(ctx, item, fmt.Errorf("target size %d != expected %d", targetInfo.Size, item.FileSize))
 	}
 
 	// 4. 事务：插入新 storage_object → 切 node_files 引用 → 软删旧 storage_object → 标记 item done → 任务进度自增。
 	var newStorageObjectID int64
+	errTaskFinished := errors.New("migration task already finished")
 	err = u.tx.WithinTx(ctx, func(txCtx context.Context) error {
+		active, err := u.repo.LockActiveTask(txCtx, task.ID)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return errTaskFinished
+		}
 		swapID, swapErr := u.repo.SwapStorageObject(txCtx, migrationpg.SwapInput{
 			OldStorageObjectID: item.StorageObjectID,
 			LibraryID:          task.LibraryID,
+			SourceProvider:     item.SourceProvider,
+			SourceBucket:       item.SourceBucket,
+			SourceKey:          item.SourceKey,
 			TargetProvider:     task.TargetProvider,
 			TargetBucket:       targetStore.Bucket(),
 			TargetKey:          item.TargetKey,
@@ -401,24 +363,47 @@ func (u *MigrationUseCase) processItem(ctx context.Context, item domainmigration
 		if swapErr != nil {
 			return swapErr
 		}
-		newStorageObjectID = swapID
 		if err := u.repo.MarkItemDone(txCtx, item.ID, swapID); err != nil {
 			return err
 		}
-		return u.repo.IncrementProgress(txCtx, task.ID, domainmigration.ProgressDelta{
+		if err := u.repo.IncrementProgress(txCtx, task.ID, domainmigration.ProgressDelta{
 			CompletedObjects: 1,
-			TransferredBytes: item.FileSize,
+			TransferredBytes: item.FileSize - progress.reported,
 			CurrentObjectKey: item.TargetKey,
-		})
+		}); err != nil {
+			return err
+		}
+		_, _, err = u.repo.AggregateTaskProgressIfFinal(txCtx, task.ID)
+		if err == nil {
+			newStorageObjectID = swapID
+		}
+		return err
 	})
+	if err != nil && newStorageObjectID != 0 {
+		// 事务体完成后仍可能丢失 COMMIT 回执。先等子项行锁释放，再决定可清理哪一份。
+		checkCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		committed, checkErr := u.repo.ConfirmItemSwap(checkCtx, item.ID, newStorageObjectID)
+		stop()
+		if checkErr != nil {
+			slog.ErrorContext(ctx, "migration.item.commit_unknown", "task_id", task.ID, "item_id", item.ID,
+				"commit_error", err, "check_error", checkErr)
+			return fmt.Errorf("migration commit outcome unknown: %w", checkErr)
+		}
+		if committed {
+			err = nil
+		}
+	}
 	if err != nil {
 		// 事务回滚：尝试回收已上传的目标对象，避免孤儿。子项标记 failed。
-		_ = targetStore.Delete(context.Background(), item.TargetKey)
+		_ = deleteMigrationObject(ctx, targetStore, item.TargetKey)
+		if errors.Is(err, errTaskFinished) {
+			return nil
+		}
 		return u.failItem(ctx, item, fmt.Errorf("swap storage object: %w", err))
 	}
 
 	// 5. 异步删源（best effort，失败仅 warn）。v1 立即删源策略，孤儿等 v1.1 sweeper 收尾。
-	if err := sourceStore.Delete(context.Background(), item.SourceKey); err != nil {
+	if err := deleteMigrationObject(ctx, sourceStore, item.SourceKey); err != nil {
 		slog.WarnContext(ctx, "migration.item.source_delete_failed",
 			"task_id", task.ID,
 			"item_id", item.ID,
@@ -445,25 +430,40 @@ func (u *MigrationUseCase) processItem(ctx context.Context, item domainmigration
 		"new_storage_object_id", newStorageObjectID,
 	)
 
-	// 6. 触发任务级聚合检查（所有子项已结束就把任务切到 completed/failed）。
-	if _, _, err := u.repo.AggregateTaskProgressIfFinal(ctx, task.ID); err != nil {
-		slog.WarnContext(ctx, "migration.aggregate_failed", "task_id", task.ID, "error", err)
-	}
 	return nil
 }
 
+func deleteMigrationObject(ctx context.Context, store storage.ObjectStorage, key string) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return store.Delete(cleanupCtx, key)
+}
+
 func (u *MigrationUseCase) failItem(ctx context.Context, item domainmigration.TaskItem, cause error) error {
+	// 传输本身超时后仍需以独立的短时上下文记录失败。
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	msg := cause.Error()
-	if err := u.repo.MarkItemFailed(ctx, item.ID, msg); err != nil {
-		slog.WarnContext(ctx, "migration.mark_failed_error", "item_id", item.ID, "error", err)
-	}
-	if err := u.repo.IncrementProgress(ctx, item.TaskID, domainmigration.ProgressDelta{
-		FailedObjects: 1,
-	}); err != nil {
-		slog.WarnContext(ctx, "migration.increment_failed_error", "task_id", item.TaskID, "error", err)
-	}
-	if _, _, aggErr := u.repo.AggregateTaskProgressIfFinal(ctx, item.TaskID); aggErr != nil {
-		slog.WarnContext(ctx, "migration.aggregate_failed", "task_id", item.TaskID, "error", aggErr)
+	var active bool
+	err := u.tx.WithinTx(finishCtx, func(txCtx context.Context) error {
+		var err error
+		active, err = u.repo.LockActiveTask(txCtx, item.TaskID)
+		if err != nil || !active {
+			return err
+		}
+		if err := u.repo.MarkItemFailed(txCtx, item.ID, msg); err != nil {
+			return err
+		}
+		if err := u.repo.IncrementProgress(txCtx, item.TaskID, domainmigration.ProgressDelta{FailedObjects: 1}); err != nil {
+			return err
+		}
+		_, _, err = u.repo.AggregateTaskProgressIfFinal(txCtx, item.TaskID)
+		return err
+	})
+	if err != nil {
+		slog.WarnContext(finishCtx, "migration.mark_failed_error", "item_id", item.ID, "error", err)
+	} else if !active {
+		return nil
 	}
 	slog.WarnContext(ctx, "migration.item.failed",
 		"task_id", item.TaskID,
