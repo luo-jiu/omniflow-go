@@ -128,7 +128,7 @@ func TestGenerateRejectsInvalidOrOversizedSources(t *testing.T) {
 	}{
 		{name: "unsupported", source: strings.NewReader("not an image"), want: ErrUnsupported},
 		{name: "corrupt JPEG", source: bytes.NewReader([]byte{0xff, 0xd8, 0xff}), want: ErrUnsupported},
-		{name: "pixel budget", source: bytes.NewReader(pngDimensions(6000, 6000)), want: ErrTooLarge},
+		{name: "pixel budget", source: bytes.NewReader(pngDimensions(10000, 10000)), want: ErrTooLarge},
 		{name: "dimension budget", source: bytes.NewReader(pngDimensions(16_385, 40)), want: ErrTooLarge},
 		{
 			name:   "byte budget",
@@ -153,7 +153,7 @@ func TestGenerateRejectsFromHeaderWithoutReadingSourceBody(t *testing.T) {
 		want   error
 	}{
 		{[]byte("unsupported file format"), ErrUnsupported},
-		{pngDimensions(6000, 6000), ErrTooLarge},
+		{pngDimensions(10000, 10000), ErrTooLarge},
 	} {
 		source := io.MultiReader(bytes.NewReader(test.header), failingReader{readErr})
 		_, err := Generate(context.Background(), source, VariantGrid)

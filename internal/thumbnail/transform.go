@@ -73,7 +73,11 @@ func Generate(ctx context.Context, source io.Reader, variant Variant) (Rendition
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return Rendition{}, ErrUnsupported
 	}
-	if cfg.Width > maxSourceDimension || cfg.Height > maxSourceDimension || cfg.Width > maxSourcePixels/cfg.Height {
+	if cfg.Width > maxSourceDimension || cfg.Height > maxSourceDimension {
+		return Rendition{}, ErrTooLarge
+	}
+	large := cfg.Width > maxSourcePixels/cfg.Height
+	if large && (format != "png" || cfg.Width > maxScanlinePixels/cfg.Height || largePNGChannels(captured.Bytes()) == 0) {
 		return Rendition{}, ErrTooLarge
 	}
 
@@ -84,22 +88,18 @@ func Generate(ctx context.Context, source io.Reader, variant Variant) (Rendition
 		return Rendition{}, ErrTooLarge
 	}
 	data := captured.Bytes()
-	src, _, err := image.Decode(&checkedReader{ctx: ctx, Reader: bytes.NewReader(data)})
+	orientation := readOrientation(data, format)
+	var thumb *image.NRGBA
+	if large {
+		thumb, err = scaleLargePNG(ctx, data, cfg, variant)
+	} else {
+		thumb, err = scaleImage(ctx, data, variant)
+	}
 	if err != nil {
 		return Rendition{}, thumbnailDecodeError(ctx, err)
 	}
-	if err := ctx.Err(); err != nil {
-		return Rendition{}, err
-	}
-	if src.Bounds().Empty() {
-		return Rendition{}, ErrUnsupported
-	}
-
-	crop, size := thumbnailGeometry(src.Bounds(), variant)
-	thumb := image.NewNRGBA(image.Rectangle{Max: size})
-	draw.CatmullRom.Scale(thumb, thumb.Bounds(), src, crop, draw.Src, nil)
 	// 在缩放的小图上应用方向，避免再分配一份原尺寸位图。
-	thumb = orientImage(thumb, readOrientation(data, format))
+	thumb = orientImage(thumb, orientation)
 	if err := ctx.Err(); err != nil {
 		return Rendition{}, err
 	}
@@ -116,6 +116,23 @@ func Generate(ctx context.Context, source io.Reader, variant Variant) (Rendition
 		return Rendition{}, fmt.Errorf("encode thumbnail: %w", err)
 	}
 	return Rendition{Bytes: output.Bytes(), ContentType: contentType}, nil
+}
+
+func scaleImage(ctx context.Context, data []byte, variant Variant) (*image.NRGBA, error) {
+	src, _, err := image.Decode(&checkedReader{ctx: ctx, Reader: bytes.NewReader(data)})
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if src.Bounds().Empty() {
+		return nil, ErrUnsupported
+	}
+	crop, size := thumbnailGeometry(src.Bounds(), variant)
+	thumb := image.NewNRGBA(image.Rectangle{Max: size})
+	draw.CatmullRom.Scale(thumb, thumb.Bounds(), src, crop, draw.Src, nil)
+	return thumb, nil
 }
 
 func thumbnailGeometry(bounds image.Rectangle, variant Variant) (image.Rectangle, image.Point) {

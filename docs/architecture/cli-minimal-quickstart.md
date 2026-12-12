@@ -70,7 +70,7 @@ of fs browse --library-id 3 --mode search --keyword 音乐 --node-type dir --jso
 of fs browse --library-id 3 --mode node --node-id 88 --include-covers --json
 ```
 
-`--include-covers` 返回内置目录有序的 `coverNodeIds`。子目录传 `--parent-id`；子树搜索传 `--ancestor-id`。响应 `hasMore=true` 时保留筛选条件并传 `--cursor <nextCursor>` 续页。元数据可读不代表对象存储在线；规范路径和安全字段见 [查询契约](node-metadata-query.md)。
+`--include-covers` 返回媒体的候选封面 `coverNodeIds`，视频目录还可返回最近列表的有序候选 `previewCoverNodeIds` 和首播视频 `previewVideoNodeId`。子目录传 `--parent-id`；子树搜索传 `--ancestor-id`。响应 `hasMore=true` 时保留筛选条件并传 `--cursor <nextCursor>` 续页。元数据可读不代表对象存储在线；规范路径和安全字段见 [查询契约](node-metadata-query.md)。
 
 该 CLI 放在同仓库，目标是最小可用：
 

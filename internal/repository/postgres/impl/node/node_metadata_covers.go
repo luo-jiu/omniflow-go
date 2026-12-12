@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"slices"
+	"strings"
 
 	domainnode "omniflow-go/internal/domain/node"
 	"omniflow-go/internal/thumbnail"
@@ -47,33 +48,60 @@ type metadataCoverSource struct {
 	BuiltInType, ViewMeta   string
 }
 
-func (r *NodeRepository) attachMetadataCovers(ctx context.Context, libraryID uint64, entries []domainnode.MetadataEntry) error {
-	var folders []uint64
+func (r *NodeRepository) attachMetadataCovers(
+	ctx context.Context, libraryID uint64, entries []domainnode.MetadataEntry, nodes map[uint64]domainnode.Node,
+) error {
+	var folders, videoFolderIDs []uint64
+	var fileSources []metadataCoverSource
 	for _, entry := range entries {
-		if entry.Type != domainnode.TypeDirectory || entry.Path == "" {
+		if entry.Path == "" {
 			continue
+		}
+		if entry.Type == domainnode.TypeFile {
+			ext := strings.TrimLeft(strings.ToLower(entry.Ext), ".")
+			if archiveMimeMatches(archiveMediaKindVideo, entry.MIMEType) || archiveExtMatches(archiveMediaKindVideo, ext) {
+				fileSources = append(fileSources, metadataCoverSource{RootID: entry.ID, UnitID: entry.ID,
+					BuiltInType: "VIDEO", ViewMeta: nodes[entry.ID].ViewMeta})
+			}
+			continue
+		}
+		if entry.BuiltInType == "VIDEO" {
+			videoFolderIDs = append(videoFolderIDs, entry.ID)
 		}
 		switch entry.BuiltInType {
 		case "COMIC", "VIDEO", "ASMR", "AUDIO", "GALLERY":
 			folders = append(folders, entry.ID)
 		}
 	}
-	if len(folders) == 0 {
-		return nil
-	}
 	var sources []metadataCoverSource
-	if err := r.scanRaw(ctx, &sources, sqlMetadataCoverSources, libraryID, toPGInt64Slice(folders), archiveVideoExtensions, archiveAudioExtensions, thumbnail.MaxSourceBytes); err != nil {
+	if len(folders) > 0 {
+		if err := r.scanRaw(ctx, &sources, sqlMetadataCoverSources, libraryID, toPGInt64Slice(folders),
+			archiveVideoExtensions, archiveAudioExtensions, thumbnail.MaxSourceBytes); err != nil {
+			return err
+		}
+	}
+	sources = append(sources, fileSources...)
+	previews, err := r.metadataVideoArtwork(ctx, libraryID, videoFolderIDs)
+	if err != nil {
 		return err
 	}
 	pinned := make(map[uint64]uint64)
 	explicitIDs := make(map[uint64]bool)
-	for _, src := range sources {
-		if _, ok := pinned[src.UnitID]; !ok {
-			pinned[src.UnitID] = domainnode.ArchiveCoverNodeID(src.ViewMeta, src.BuiltInType)
-			if id := pinned[src.UnitID]; id > 0 {
-				explicitIDs[id] = false
-			}
+	collectPinned := func(nodeID uint64, viewMeta, builtInType string) {
+		if _, ok := pinned[nodeID]; ok {
+			return
 		}
+		id := domainnode.ArchiveCoverNodeID(viewMeta, builtInType)
+		pinned[nodeID] = id
+		if id > 0 {
+			explicitIDs[id] = false
+		}
+	}
+	for _, src := range sources {
+		collectPinned(src.UnitID, src.ViewMeta, src.BuiltInType)
+	}
+	for _, src := range previews {
+		collectPinned(src.NodeID, src.ViewMeta, "VIDEO")
 	}
 	if len(explicitIDs) > 0 {
 		ids := make([]uint64, 0, len(explicitIDs))
@@ -92,12 +120,14 @@ func (r *NodeRepository) attachMetadataCovers(ctx context.Context, libraryID uin
 	}
 	covers := selectMetadataCovers(sources, pinned, explicitIDs)
 	for i := range entries {
-		ids := covers[entries[i].ID]
-		if entries[i].ArchiveMode == 0 && entries[i].BuiltInType != "GALLERY" && len(ids) > 1 {
+		entry := &entries[i]
+		ids := covers[entry.ID]
+		if entry.ArchiveMode == 0 && entry.BuiltInType != "GALLERY" && len(ids) > 1 {
 			ids = ids[:1]
 		}
-		entries[i].CoverNodeIDs = ids
+		entry.CoverNodeIDs = ids
 	}
+	applyMetadataVideoArtwork(entries, previews, pinned, explicitIDs)
 	return nil
 }
 

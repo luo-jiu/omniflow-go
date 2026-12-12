@@ -101,18 +101,21 @@ func (r *NodeRepository) QueryMetadata(ctx context.Context, input domainnode.Met
 	if err != nil {
 		return nil, err
 	}
-	var paths []struct {
-		ID     uint64
-		Path   string
-		Rooted bool
+	type metadataPath struct {
+		ID                uint64
+		Path              string
+		Rooted            bool
+		ParentBuiltInType string
+		ParentArchiveMode *int
 	}
+	var paths []metadataPath
 	if err := r.scanRaw(ctx, &paths, sqlMetadataPaths, input.LibraryID, toPGInt64Slice(ids), input.LibraryID, rootID, rootID); err != nil {
 		return nil, err
 	}
-	pathByID := make(map[uint64]string, len(paths))
+	pathByID := make(map[uint64]metadataPath, len(paths))
 	for _, item := range paths {
 		if item.Rooted {
-			pathByID[item.ID] = item.Path
+			pathByID[item.ID] = item
 		}
 	}
 	byID := make(map[uint64]domainnode.Node, len(nodes))
@@ -124,11 +127,15 @@ func (r *NodeRepository) QueryMetadata(ctx context.Context, input domainnode.Met
 	}
 	for _, id := range ids {
 		if node, ok := byID[id]; ok {
-			result = append(result, metadataEntry(node, pathByID[id]))
+			path := pathByID[id]
+			entry := metadataEntry(node, path.Path)
+			entry.ParentBuiltInType = path.ParentBuiltInType
+			entry.ParentArchiveMode = path.ParentArchiveMode
+			result = append(result, entry)
 		}
 	}
 	if input.IncludeCovers {
-		if err := r.attachMetadataCovers(ctx, input.LibraryID, result); err != nil {
+		if err := r.attachMetadataCovers(ctx, input.LibraryID, result, byID); err != nil {
 			return nil, err
 		}
 	}

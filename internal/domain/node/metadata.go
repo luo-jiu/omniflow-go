@@ -31,21 +31,26 @@ type MetadataQuery struct {
 
 // MetadataEntry 仅暴露逻辑路径和安全元数据，不包含对象 Key 或访问地址。
 type MetadataEntry struct {
-	ID                   uint64   `json:"id"`
-	LibraryID            uint64   `json:"libraryId"`
-	ParentID             uint64   `json:"parentId"`
-	Name                 string   `json:"name"`
-	Type                 Type     `json:"type"`
-	Path                 string   `json:"path,omitempty"`
-	Ext                  string   `json:"ext,omitempty"`
-	MIMEType             string   `json:"mimeType,omitempty"`
-	FileSize             int64    `json:"fileSize"`
-	StorageProvider      string   `json:"storageProvider,omitempty"`
-	StorageProviderLabel string   `json:"storageProviderLabel,omitempty"`
-	BuiltInType          string   `json:"builtInType"`
-	ArchiveMode          int      `json:"archiveMode"`
-	UpdatedAt            string   `json:"updatedAt,omitempty"`
-	CoverNodeIDs         []uint64 `json:"coverNodeIds,omitempty"`
+	ID                    uint64   `json:"id"`
+	LibraryID             uint64   `json:"libraryId"`
+	ParentID              uint64   `json:"parentId"`
+	Name                  string   `json:"name"`
+	Type                  Type     `json:"type"`
+	Path                  string   `json:"path,omitempty"`
+	Ext                   string   `json:"ext,omitempty"`
+	MIMEType              string   `json:"mimeType,omitempty"`
+	FileSize              int64    `json:"fileSize"`
+	StorageProvider       string   `json:"storageProvider,omitempty"`
+	StorageProviderLabel  string   `json:"storageProviderLabel,omitempty"`
+	BuiltInType           string   `json:"builtInType"`
+	ArchiveMode           int      `json:"archiveMode"`
+	ParentBuiltInType     string   `json:"parentBuiltInType,omitempty"`
+	ParentArchiveMode     *int     `json:"parentArchiveMode,omitempty"`
+	UpdatedAt             string   `json:"updatedAt,omitempty"`
+	CoverNodeIDs          []uint64 `json:"coverNodeIds,omitempty"`
+	PreviewCoverNodeIDs   []uint64 `json:"previewCoverNodeIds,omitzero"`
+	PreviewVideoNodeID    uint64   `json:"previewVideoNodeId,omitempty"`
+	PreviewVideoUpdatedAt string   `json:"previewVideoUpdatedAt,omitempty"`
 }
 
 // MetadataPage 使用与查询条件绑定的游标提供有界结果。
