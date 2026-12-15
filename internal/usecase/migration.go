@@ -15,7 +15,6 @@ import (
 	"omniflow-go/internal/config"
 	domainmigration "omniflow-go/internal/domain/migration"
 	"omniflow-go/internal/repository"
-	migrationpg "omniflow-go/internal/repository/postgres/impl/migration"
 	"omniflow-go/internal/storage"
 )
 
@@ -174,11 +173,10 @@ func (u *MigrationUseCase) GetTask(ctx context.Context, principal actor.Actor, t
 	return u.loadTask(ctx, principal, taskID)
 }
 
-// ListTasksFilter 与 repo 同名结构对齐，便于 handler 透传。
-type ListTasksFilter = migrationpg.ListTasksFilter
-
 // ListTasks 列出 actor 在指定 library 下的迁移任务。
-func (u *MigrationUseCase) ListTasks(ctx context.Context, principal actor.Actor, filter ListTasksFilter) ([]domainmigration.Task, error) {
+func (u *MigrationUseCase) ListTasks(
+	ctx context.Context, principal actor.Actor, filter domainmigration.ListTasksFilter,
+) ([]domainmigration.Task, error) {
 	if filter.LibraryID > 0 {
 		if err := u.authorize(ctx, principal, uint64(filter.LibraryID), authz.ActionRead); err != nil {
 			return nil, err
@@ -199,7 +197,9 @@ func (u *MigrationUseCase) ListTaskItems(ctx context.Context, principal actor.Ac
 }
 
 // StorageDistribution 给迁移 dialog 返回当前节点子树的 provider 分布。
-func (u *MigrationUseCase) StorageDistribution(ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64) ([]migrationpg.ProviderDistribution, error) {
+func (u *MigrationUseCase) StorageDistribution(
+	ctx context.Context, principal actor.Actor, libraryID, rootNodeID int64,
+) ([]domainmigration.ProviderDistribution, error) {
 	if err := u.authorizeDistribution(ctx, principal, libraryID, rootNodeID); err != nil {
 		return nil, err
 	}
@@ -347,7 +347,7 @@ func (u *MigrationUseCase) processItem(ctx context.Context, item domainmigration
 		if !active {
 			return errTaskFinished
 		}
-		swapID, swapErr := u.repo.SwapStorageObject(txCtx, migrationpg.SwapInput{
+		swapID, swapErr := u.repo.SwapStorageObject(txCtx, domainmigration.SwapInput{
 			OldStorageObjectID: item.StorageObjectID,
 			LibraryID:          task.LibraryID,
 			SourceProvider:     item.SourceProvider,

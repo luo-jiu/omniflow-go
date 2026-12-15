@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	domain "omniflow-go/internal/domain/migration"
 	"omniflow-go/internal/repository"
-	migrationpg "omniflow-go/internal/repository/postgres/impl/migration"
 )
 
 // 首次读取正文时触发另一项操作，固定两次提交的先后顺序。
@@ -66,13 +66,13 @@ func TestMigrationAndFileEditKeepNewerBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 		tx := f.db.Begin()
-		_, err = f.repo.WithTx(tx).SwapStorageObject(f.ctx, migrationpg.SwapInput{
+		_, err = f.repo.WithTx(tx).SwapStorageObject(f.ctx, domain.SwapInput{
 			OldStorageObjectID: item.StorageObjectID, LibraryID: migrationFixtureLibrary,
 			SourceProvider: item.SourceProvider, SourceBucket: item.SourceBucket, SourceKey: item.SourceKey,
 			TargetProvider: "dst", TargetBucket: "test", TargetKey: item.TargetKey, ContentLength: item.FileSize,
 		})
 		tx.Rollback()
-		if !errors.Is(err, migrationpg.ErrConflict) {
+		if !errors.Is(err, repository.ErrConflict) {
 			t.Fatalf("stale swap: %v", err)
 		}
 		if got := f.readFile(t, nodeID); got != edited {
@@ -85,7 +85,7 @@ func TestMigrationAndFileEditKeepNewerBinding(t *testing.T) {
 		item := f.claim(t)
 		f.exec(t, "INSERT INTO node_files (file_id, library_id, storage_object_id) VALUES (987, 55, ?)", item.StorageObjectID)
 		original := f.src.objects[item.SourceKey]
-		if err := f.uc.processItem(f.ctx, item); !errors.Is(err, migrationpg.ErrConflict) {
+		if err := f.uc.processItem(f.ctx, item); !errors.Is(err, repository.ErrConflict) {
 			t.Fatalf("foreign reference should prevent migration: %v", err)
 		}
 		if len(f.dst.objects) != 0 || f.src.objects[item.SourceKey] != original || f.readFile(t, nodeID) != original {

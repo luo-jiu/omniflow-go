@@ -1,70 +1,21 @@
-# omniflow-go
+# OmniFlow Go
 
-`omniflow` Java service 的 Go 重构版本骨架。
+OmniFlow 的 HTTP 服务和 `of` 命令行客户端。两者通过同一 HTTP 契约访问资料库。生产装配见 [应用初始化](internal/bootstrap/wire_gen.go)，包含资料库权限、访问锁和审计。
 
-当前阶段已完成：
+## 本地验证
 
-- 轻量领域化目录结构
-- `gin` HTTP 适配层
-- `usecase` 业务动作层
-- `gorm` / `redis` / `minio` 基础设施初始化
-- `wire` 依赖注入装配
-- 为未来 `MCP / agent / skill` 预留的扩展边界
-- 可直接启动的健康检查接口
+在项目根目录执行 `./tools/check.sh`。它依次检查格式、装配一致性、静态分析结果和测试，构建 `bin/of` 并验证帮助。常规检查使用本地假服务，跳过需要显式开关的真实数据源测试。可通过 `./bin/of help` 浏览当前命令。
 
-## Architecture
+## 服务与配置
 
-当前结构遵循“外层适配，内层稳定”的原则：
-
-- `internal/domain`
-  放核心业务对象定义
-- `internal/usecase`
-  放可被 HTTP、MCP、Agent 共同复用的业务能力
-- `internal/transport/http`
-  放 `gin` handler、middleware、router
-- `internal/transport/mcp`
-  预留未来 MCP tool adapter
-- `internal/repository`
-  放数据库访问
-- `internal/actor` / `internal/authz` / `internal/audit`
-  预留未来 Agent 权限、审计和身份能力
-
-这样做的目标不是上很重的 DDD，而是避免把 HTTP 语义写死在业务层里。
-
-## Run
+本地启动前请确认配置指向预期环境。
 
 ```bash
-cd /Users/loyce/personal/omniflow/omniflow-go
-go run ./cmd/server -config ./configs/config.yaml
+GOCACHE=/tmp/go-build go run ./cmd/server -config ./configs/config.yaml
 ```
 
-启动后可访问：
+健康检查入口为 `GET /healthz` 与 `GET /api/v1/health`。查看[配置与日志](docs/logging.md)和[容器部署](docs/architecture/docker-image-deployment.md)。调整 [Wire 依赖](internal/bootstrap/wire.go)或[装配适配器](internal/bootstrap/providers.go)时，运行 `GOCACHE=/tmp/go-build go run -mod=readonly github.com/google/wire/cmd/wire gen ./internal/bootstrap`。常规检查只比较生成差异。
 
-- `GET /healthz`
-- `GET /api/v1/health`
+## 维护入口
 
-## Logging
-
-项目日志基于 `slog`，支持按配置切换：
-
-- `debug` 场景可使用 `text` 格式（人读友好）
-- `release` 场景建议 `json` 格式（便于采集到 ES/Loki）
-- `console` 与 `file` 输出可独立开关（`text` 模式支持彩色级别）
-- `database.debug_sql=true` 可在本地联调时输出 SQL
-- 文件日志使用滚动切割（`max_size_mb / max_backups / max_age_days / compress`）
-
-常见策略：
-
-- 本地调试：`console.enabled=true`，`file.enabled=true`
-- 线上部署：`console.enabled=true`，`file.enabled=false`（由平台采集 stdout）
-
-## Wire
-
-项目已提交 `wire_gen.go`，即使本地没有安装 `wire` 也能直接编译运行。
-
-如果后续需要重新生成：
-
-```bash
-cd /Users/loyce/personal/omniflow/omniflow-go
-wire ./internal/bootstrap
-```
+[业务契约](docs/architecture/go-backend-handoff.md) · [实际路由](docs/progress/go-api-contract-status.md) · [CLI 用法](docs/architecture/cli-minimal-quickstart.md) · [命令开发](cmd/cli/README.md) · [开发约定](AGENTS.md)

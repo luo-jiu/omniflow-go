@@ -4,25 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	domain "omniflow-go/internal/domain/migration"
 	pgmodel "omniflow-go/internal/repository/postgres/model"
 
 	"gorm.io/gorm/clause"
 )
-
-// SwapInput 表示一次 storage_object 物理切换所需的全部参数。
-type SwapInput struct {
-	OldStorageObjectID int64
-	LibraryID          int64
-	SourceProvider     string
-	SourceBucket       string
-	SourceKey          string
-	TargetProvider     string
-	TargetBucket       string
-	TargetKey          string
-	ContentLength      int64
-	ContentType        string
-	ETag               string
-}
 
 // SwapStorageObject 在事务内完成「插入新 storage_object → 切 node_files 引用 → 软删旧 storage_object」三步。
 //
@@ -30,7 +16,7 @@ type SwapInput struct {
 // 返回新插入的 storage_object_id。
 func (r *MigrationRepository) SwapStorageObject(
 	ctx context.Context,
-	in SwapInput,
+	in domain.SwapInput,
 ) (int64, error) {
 	db := r.dbWithContext(ctx)
 

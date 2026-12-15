@@ -103,6 +103,7 @@
   "help.flag.browseParent": "direct children (default root)",
   "help.flag.builtInType": "built-in viewer type",
   "help.flag.clearBookmarkIcon": "clear bookmark icon",
+  "help.flag.contentFile": "Local UTF-8 text file to save (up to 8 MiB)",
   "help.flag.contentType": "override content type (optional)",
   "help.flag.copyOperationID": "submit or look up the same copy",
   "help.flag.copyTaskID": "read one operation and its committed result",

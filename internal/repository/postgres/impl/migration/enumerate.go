@@ -84,7 +84,7 @@ func (r *MigrationRepository) EnumerateMigrationRoots(
 func (r *MigrationRepository) CountStorageDistribution(
 	ctx context.Context,
 	libraryID, rootNodeID int64,
-) ([]ProviderDistribution, error) {
+) ([]domain.ProviderDistribution, error) {
 	const querySQL = activeSubtreeSQL + `
         , objects AS (
             SELECT DISTINCT so.id, so.provider, so.content_length
@@ -97,20 +97,13 @@ func (r *MigrationRepository) CountStorageDistribution(
         SELECT provider, COUNT(*) AS file_count, SUM(content_length) AS total_bytes
         FROM objects GROUP BY provider ORDER BY provider
 	`
-	var rows []ProviderDistribution
+	var rows []domain.ProviderDistribution
 	if err := r.dbWithContext(ctx).
 		Raw(querySQL, rootNodeID, libraryID, libraryID, libraryID, libraryID).
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	return rows, nil
-}
-
-// ProviderDistribution 表示某 provider 下的对象分布。
-type ProviderDistribution struct {
-	Provider   string `json:"provider"`
-	FileCount  int64  `json:"file_count"`
-	TotalBytes int64  `json:"total_bytes"`
 }
 
 // CountBucketDistribution 在同一子树快照中按桶统计文件，并计算子目录数。

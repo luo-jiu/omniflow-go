@@ -11,11 +11,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"text/template/parse"
 )
 
 func TestCLILocaleEnvironmentPrecedence(t *testing.T) {
@@ -41,23 +40,99 @@ func TestCLILocaleEnvironmentPrecedence(t *testing.T) {
 	}
 }
 
-func TestCLICatalogParity(t *testing.T) {
-	if len(cliCatalogs[zhCN]) != len(cliCatalogs[enUS]) {
-		t.Fatal("CLI locale directories contain different numbers of keys")
+func TestCLIEmbeddedLocales(t *testing.T) {
+	files, err := cliLocaleFiles.ReadDir("locales")
+	if err != nil {
+		t.Fatal(err)
 	}
-	fields := regexp.MustCompile(`{{\s*\.[[:alnum:]_]+\s*}}`)
-	for key, chinese := range cliCatalogs[zhCN] {
-		english := cliCatalogs[enUS][key]
-		if english == nil {
-			t.Errorf("missing English message for %s", key)
-			continue
+	for _, file := range files {
+		locale := cliLocale(strings.TrimSuffix(file.Name(), ".json"))
+		if cliCatalogs[locale] == nil || resolveCLILocale(func(string) string { return string(locale) }) != locale {
+			t.Errorf("%s must be registered and selectable with OMNIFLOW_LANG", file.Name())
 		}
-		cnFields := fields.FindAllString(chinese.Tree.Root.String(), -1)
-		enFields := fields.FindAllString(english.Tree.Root.String(), -1)
-		slices.Sort(cnFields)
-		slices.Sort(enFields)
-		if !reflect.DeepEqual(cnFields, enFields) {
-			t.Errorf("%s has different parameters: %v vs %v", key, cnFields, enFields)
+		// json.Unmarshal 到 map 时后面的同名项会覆盖前一项，必须对原文件逐项检查。
+		raw, err := cliLocaleFiles.ReadFile("locales/" + file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+			t.Fatalf("%s: expected a message object", file.Name())
+		}
+		seen := make(map[string]bool)
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := key.(string)
+			var text string
+			if err := dec.Decode(&text); err != nil {
+				t.Fatalf("%s %q: %v", locale, name, err)
+			}
+			if seen[name] || strings.TrimSpace(name) == "" || strings.TrimSpace(text) == "" {
+				t.Errorf("%s: duplicate or empty message %q", locale, name)
+			}
+			seen[name] = true
+		}
+	}
+}
+
+// 从 Go 模板语法树读取参数，同时覆盖插值和 {{if .dryRun}} 等分支条件。
+func templateFields(root *parse.ListNode) []string {
+	var fields []string
+	var visit func(parse.Node)
+	visit = func(node parse.Node) {
+		switch n := node.(type) {
+		case *parse.ListNode:
+			if n != nil {
+				for _, child := range n.Nodes {
+					visit(child)
+				}
+			}
+		case *parse.ActionNode:
+			visit(n.Pipe)
+		case *parse.IfNode:
+			visit(&n.BranchNode)
+		case *parse.RangeNode:
+			visit(&n.BranchNode)
+		case *parse.WithNode:
+			visit(&n.BranchNode)
+		case *parse.BranchNode:
+			visit(n.Pipe)
+			visit(n.List)
+			visit(n.ElseList)
+		case *parse.PipeNode:
+			for _, cmd := range n.Cmds {
+				for _, arg := range cmd.Args {
+					visit(arg)
+				}
+			}
+		case *parse.FieldNode:
+			fields = append(fields, strings.Join(n.Ident, "."))
+		}
+	}
+	visit(root)
+	slices.Sort(fields)
+	return fields
+}
+
+func TestCLICatalogParity(t *testing.T) {
+	base := cliCatalogs[zhCN]
+	for locale, catalog := range cliCatalogs {
+		if len(catalog) != len(base) {
+			t.Errorf("%s has %d messages, want %d", locale, len(catalog), len(base))
+		}
+		for key, source := range base {
+			translated := catalog[key]
+			if translated == nil {
+				t.Errorf("%s missing message %s", locale, key)
+				continue
+			}
+			want, got := templateFields(source.Tree.Root), templateFields(translated.Tree.Root)
+			if !slices.Equal(want, got) {
+				t.Errorf("%s %s has different parameters: %v vs %v", locale, key, got, want)
+			}
 		}
 	}
 	var checkHelpKeys func(*command)
@@ -66,7 +141,7 @@ func TestCLICatalogParity(t *testing.T) {
 			t.Errorf("command %s has missing summary %s", cmd.Name, cmd.Summary)
 		}
 		for _, flag := range cmd.Flags {
-			if flag.description != "" && cliCatalogs[zhCN][flag.description] == nil {
+			if cliCatalogs[zhCN][flag.description] == nil {
 				t.Errorf("command %s flag %s references missing description %s", cmd.Name, flag.syntax, flag.description)
 			}
 		}

@@ -42,25 +42,8 @@ func (r *UploadSessionRepository) query(ctx context.Context) *pgquery.Query {
 	return pgquery.Use(r.dbWithContext(ctx))
 }
 
-// CreateInput 是 Init 阶段写入 upload_sessions 行所需的全部字段。
-type CreateInput struct {
-	ID              string
-	LibraryID       uint64
-	ParentID        uint64
-	StrictParent    bool
-	ActorID         string
-	StorageKey      string
-	FileName        string
-	FileSize        int64
-	ContentType     string
-	StorageProvider string
-	Mode            string
-	MinioUploadID   string
-	PartSize        int64
-	ExpiresAt       time.Time
-}
-
-func (r *UploadSessionRepository) Create(ctx context.Context, input CreateInput) (domain.UploadSession, error) {
+// Create 校验父目录归属并新建待完成的上传会话。
+func (r *UploadSessionRepository) Create(ctx context.Context, input domain.CreateInput) (domain.UploadSession, error) {
 	row := &pgmodel.UploadSession{
 		ID:              input.ID,
 		LibraryID:       int64(input.LibraryID),

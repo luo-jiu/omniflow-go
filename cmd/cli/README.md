@@ -36,7 +36,7 @@
 
 - 长期可维护：命令按子域拆文件，不在单文件堆积所有逻辑。
 - 行为一致：CLI 调用同一套 HTTP API，复用后端 `code/message/data/request_id` 契约。
-- 易于自动化：所有命令支持非交互；关键命令支持 `--json`。
+- 自动化前先核对命令帮助。受保护库的 [lib session](../../docs/architecture/cli-minimal-quickstart.md#受保护资料库的临时授权) 需要桌面确认，授权后才能在会话内批量执行。可用选项按命令区分。
 
 ## 2. 目录与职责
 
@@ -85,7 +85,7 @@
   - `of storage migration ls [--library-id <id>] [--status running,pending] [--limit <n>] [--json]`：列举当前 actor 的迁移任务。
   - `of storage migration status --task-id <id> [--items] [--json]`：单任务详情；`--items` 同时拉子项列表。
   - `of storage migration cancel --task-id <id> [--dry-run] [--json]`：取消任务（已运行子项保留，pending 子项被 worker 抢到时立刻 skipped）。
-  - 与 Web UI 共用 6 个 `/api/v1/migration/...` 端点，详见 `docs/architecture/storage-migration-design.md`。
+  - 与 Web UI 共用迁移相关端点，详见 `docs/architecture/storage-migration-design.md`。
 - 资源监测命令用于采集控制台历史样本：
   - `of resource-monitor overview --library-id <id> [--json]`：查看该库各桶的去重字节、占比、可见文件数及连通状态。
   - `of resource-monitor sample [--library-id <id>] [--dry-run] [--json]`：显式采集全局或资料库范围的资源监测样本。`--dry-run` 返回预览但不写入 `resource_monitor_samples`。
@@ -130,24 +130,9 @@ of fs configure --node-id 123 --built-in-type COMIC --archive-mode 1 \
   - `OMNIFLOW_TOKEN`
 - 新增敏感字段时必须评估存储安全，不得明文打印到 stdout。
 
-## 6. 新增命令 Checklist
+## 6. 开发与验证
 
-1. 在 `internal/transport/cli/command_<domain>.go` 增加实现函数。
-2. 在 `internal/transport/cli/app.go` 注册到命令树并补 Usage/Summary。
-3. 补 `--json` 输出（如命令结果可结构化）。
-4. 复用 `resolveClient` / `ensureSession`，避免重复鉴权逻辑。
-5. 执行 `go test ./...`，确保回归通过。
-6. 更新：
-   - `docs/architecture/cli-minimal-quickstart.md`
-   - 本文档（如新增了通用约定）。
-
-## 7. 构建与验证
-
-```bash
-cd /Users/loyce/personal/omniflow/omniflow-go
-GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
-./bin/of --help
-```
+在 Go 项目根运行 [tools/check.sh](../../tools/check.sh)。实际选项、帮助及额外位置参数由[命令测试](../../internal/transport/cli/command_contract_test.go)核对，命令组的子命令列表从注册表生成。叶子命令仍需维护用法、翻译和示例，按[预演范围](../../docs/progress/cli-dry-run-master-plan.md)验证 HTTP 与本地副作用。
 
 `of fs mkdir` 当前支持可选 `--conflict-policy <error|auto_rename>`，用于和后端节点创建的重名策略保持一致：
 

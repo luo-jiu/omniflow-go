@@ -7,13 +7,16 @@ cd "$ROOT_DIR"
 CONFIG_PATH="${CONFIG_PATH:-configs/config.yaml}"
 OUT_PATH="${OUT_PATH:-internal/repository/postgres/query}"
 MODEL_PATH="${MODEL_PATH:-internal/repository/postgres/model}"
-TABLES="${TABLES:-browser_bookmarks,browser_file_mappings,users,user_preferences,libraries,library_tree_revisions,nodes,node_copy_tasks,node_mutation_receipts,node_tag_rel,node_resource_targets,node_files,storage_objects,tags,tag_aliases,tag_bind_policies,tag_target_kinds,tag_library_migrations,upload_sessions,migration_tasks,migration_task_items,resource_monitor_samples}"
+export GOCACHE="${GOCACHE:-/tmp/go-build}"
+# 默认表名和模型名只在 Go 生成器中维护。显式命令行参数仍优先于环境变量。
+if [[ -n "${TABLES:-}" ]]; then
+  set -- -tables "$TABLES" "$@"
+fi
 
 go run ./internal/repository/postgres/gen \
   -config "$CONFIG_PATH" \
   -out "$OUT_PATH" \
   -model "$MODEL_PATH" \
-  -tables "$TABLES" \
   "$@"
 
 # 清理 gorm/gen 可能产生的重复头注释，保持生成文件整洁可读。

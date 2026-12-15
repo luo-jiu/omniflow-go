@@ -1,4 +1,6 @@
-# OmniFlow CLI 最小版快速使用
+# OmniFlow CLI 快速使用
+
+示例中的库和节点 ID 是占位值。验证前用 `of lib ls` 核对实际顺序，禁止使用首库。受保护库需要桌面授权。按[预演支持范围](../progress/cli-dry-run-master-plan.md)判断副作用，`upload file` 直接上传，不支持预演。
 
 资料库标签：
 
@@ -85,7 +87,7 @@ of fs browse --library-id 3 --mode node --node-id 88 --include-covers --json
 ## 1. 构建
 
 ```bash
-cd /Users/loyce/personal/omniflow/omniflow-go
+# 在 omniflow-go 项目根目录运行
 GOCACHE=/tmp/go-build go build -o ./bin/of ./cmd/cli
 ```
 

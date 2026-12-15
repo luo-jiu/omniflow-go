@@ -20,12 +20,17 @@ import (
 	"github.com/google/wire"
 )
 
+// InitializeApplication 装配服务并返回按资源依赖逆序执行的清理函数。
 func InitializeApplication(configPath string) (*app.App, func(), error) {
 	wire.Build(
 		config.Load,
 		NewLogger,
 		NewDatabase,
 		NewRedis,
+		NewStorageRegistry,
+		auditSinks,
+		storageRegistries,
+		newStorageConfigHandler,
 		authz.NewLibraryUnlocks,
 		authz.NewLibraryAuthorizerWithAccessLocks,
 		audit.NewLogSink,
@@ -50,18 +55,17 @@ func InitializeApplication(configPath string) (*app.App, func(), error) {
 		usecase.NewHealthUseCase,
 		usecase.NewAuthUseCase,
 		usecase.NewUserUseCase,
-		usecase.NewUserPreferenceUseCase,
+		newUserPreferenceUseCase,
 		usecase.NewLibraryUseCaseWithAccessLocks,
 		usecase.NewNodeUseCase,
 		usecase.NewDirectoryUseCase,
 		usecase.NewUploadSessionUseCaseWithJanitor,
-		usecase.NewMigrationUseCase,
+		newMigrationUseCaseWithWorkers,
 		usecase.NewResourceMonitorUseCaseWithAuthorizer,
-		usecase.NewMigrationWorkerPool,
 		usecase.NewFileUseCase,
 		usecase.NewTagUseCase,
-		usecase.NewBrowserBookmarkUseCase,
-		usecase.NewBrowserFileMappingUseCase,
+		newBrowserBookmarkUseCase,
+		newBrowserFileMappingUseCase,
 		httpHandler.NewHealthHandler,
 		httpHandler.NewAuthHandler,
 		httpHandler.NewUserHandlerWithPreferences,

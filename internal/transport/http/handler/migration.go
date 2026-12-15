@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	domainmigration "omniflow-go/internal/domain/migration"
-	migrationpg "omniflow-go/internal/repository/postgres/impl/migration"
 	"omniflow-go/internal/usecase"
 
 	"github.com/gin-gonic/gin"
@@ -183,7 +182,7 @@ func (h *MigrationHandler) ListTasks(ctx *gin.Context) {
 	}
 
 	statuses := splitCommaList(query.Status)
-	tasks, err := h.uc.ListTasks(ctx.Request.Context(), actorFromContext(ctx), usecase.ListTasksFilter{
+	tasks, err := h.uc.ListTasks(ctx.Request.Context(), actorFromContext(ctx), domainmigration.ListTasksFilter{
 		LibraryID: query.LibraryID,
 		Statuses:  statuses,
 		Limit:     query.Limit,
@@ -314,7 +313,7 @@ func (h *MigrationHandler) StorageDistribution(ctx *gin.Context) {
 		HandleUseCaseError(ctx, err)
 		return
 	}
-	out := make([]migrationpg.ProviderDistribution, 0, len(dist))
+	out := make([]domainmigration.ProviderDistribution, 0, len(dist))
 	out = append(out, dist...)
 	Success(ctx, gin.H{"byProvider": out})
 }

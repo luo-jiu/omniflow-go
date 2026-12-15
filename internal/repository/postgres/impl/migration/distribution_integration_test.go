@@ -68,7 +68,7 @@ func TestLogicalFilesAndDistinctStorageObjects(t *testing.T) {
 		t.Fatalf("logical file usage: got %+v, err %v", buckets, err)
 	}
 	objects, err := repo.CountStorageDistribution(ctx, 43, 10)
-	expectedObjects := []ProviderDistribution{
+	expectedObjects := []domain.ProviderDistribution{
 		{Provider: "p1", FileCount: 3, TotalBytes: 23},
 		{Provider: "p2", FileCount: 1, TotalBytes: 2},
 	}

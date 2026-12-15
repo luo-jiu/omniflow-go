@@ -11,7 +11,6 @@ func (a *App) buildTagCommands() *command {
 	group := &command{
 		Name:     "tag",
 		Summary:  "help.tag.summary",
-		Usage:    "of tag <ls|badges|create|update|rm> [flags]",
 		Children: map[string]*command{},
 	}
 	summaries := map[string]messageKey{

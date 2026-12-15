@@ -17,7 +17,6 @@ import (
 	domainnode "omniflow-go/internal/domain/node"
 	domainsession "omniflow-go/internal/domain/uploadsession"
 	"omniflow-go/internal/repository"
-	uploadsessionpg "omniflow-go/internal/repository/postgres/impl/uploadsession"
 	"omniflow-go/internal/storage"
 
 	"github.com/google/uuid"
@@ -189,7 +188,7 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 	expiresAt := now.Add(u.sessionTTL())
 	sessionID := uuid.NewString()
 
-	input := uploadsessionpg.CreateInput{
+	input := domainsession.CreateInput{
 		ID:              sessionID,
 		LibraryID:       cmd.LibraryID,
 		ParentID:        cmd.ParentID,

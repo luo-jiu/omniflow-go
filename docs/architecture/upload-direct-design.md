@@ -107,21 +107,9 @@ abort    ──→ 原子认领 cleanup，回收对象后删行
 6. CLI 与 Electron 共用同一套后端流程 → 后端动一处，所有客户端受益。
 7. complete 的 operation ID 是幂等身份，不是权限；actor 校验、资料库写权限和 node 创建校验仍独立执行。
 
-## 8. 已删除的旧链路
+## 8. 旧调用迁移
 
-| 删除项 | 替代 |
-|---|---|
-| `internal/uploadprogress/` | DB lease + 直传字节进度（前端聚合） |
-| `internal/repository/progress/` | 同上 |
-| `internal/usecase/upload_progress_reader.go` | 同上 |
-| `internal/usecase/multipart_upload.go` | `internal/usecase/upload_session.go` |
-| `internal/transport/http/handler/upload_progress.go` | 直传 7 端点 |
-| `internal/transport/http/handler/multipart_upload.go` | 同上 |
-| `internal/transport/http/router/routes_multipart_upload.go` | `routes_upload.go` |
-| `directory.go::UploadAndCreateNode` | `upload_session.go::Complete` |
-| 前端 `upload-progress.api.ts` | `upload-session.api.ts` + `upload-direct.ts` |
-| 前端 `uploadAndCreateNode` | `runDirectUpload` |
-| `electron/ipc/http.ts::http:upload`（chunked proxy） | `http:upload:presigned-put` |
+原进度仓储和分片代理已移除。上传走[会话路由](../../internal/transport/http/router/routes_upload.go)与[用例](../../internal/usecase/upload_session.go)。租约落库，客户端汇总字节进度。桌面端接入方式见[前端直传](../../../omniflow-app/docs/upload-direct-architecture.md)。
 
 `http:upload:formdata` 保留：仅服务于头像这类小文件、走后端 `POST /api/v1/files/upload` 代理保存的旧链路。
 

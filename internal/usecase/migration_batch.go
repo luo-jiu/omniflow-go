@@ -10,7 +10,6 @@ import (
 	"omniflow-go/internal/actor"
 	"omniflow-go/internal/authz"
 	domain "omniflow-go/internal/domain/migration"
-	migrationpg "omniflow-go/internal/repository/postgres/impl/migration"
 
 	"github.com/google/uuid"
 	"github.com/samber/lo"
@@ -34,8 +33,8 @@ type EnqueueMigrationBatchResult struct {
 
 type migrationRootPlan struct {
 	rootExists bool
-	task       migrationpg.CreateTaskInput
-	items      []migrationpg.CreateItemInput
+	task       domain.CreateTaskInput
+	items      []domain.CreateItemInput
 }
 
 func (u *MigrationUseCase) planMigration(ctx context.Context, cmd EnqueueMigrationBatchCommand) ([]migrationRootPlan, string, error) {
@@ -74,13 +73,13 @@ func (u *MigrationUseCase) planMigration(ctx context.Context, cmd EnqueueMigrati
 		refs, exists := objects[id]
 		plan := migrationRootPlan{
 			rootExists: exists,
-			task: migrationpg.CreateTaskInput{ActorID: cmd.Actor.ID, LibraryID: cmd.LibraryID, RootNodeID: id,
+			task: domain.CreateTaskInput{ActorID: cmd.Actor.ID, LibraryID: cmd.LibraryID, RootNodeID: id,
 				TargetProvider: target, TotalObjects: int32(len(refs))},
-			items: make([]migrationpg.CreateItemInput, 0, len(refs)),
+			items: make([]domain.CreateItemInput, 0, len(refs)),
 		}
 		for _, ref := range refs {
 			plan.task.TotalBytes += ref.ContentLength
-			plan.items = append(plan.items, migrationpg.CreateItemInput{
+			plan.items = append(plan.items, domain.CreateItemInput{
 				StorageObjectID: ref.StorageObjectID, SourceProvider: ref.Provider, SourceBucket: ref.Bucket,
 				SourceKey: ref.ObjectKey, FileSize: ref.ContentLength,
 				TargetKey: fmt.Sprintf("libraries/%d/%s%s", cmd.LibraryID, uuid.NewString(), path.Ext(ref.ObjectKey)),

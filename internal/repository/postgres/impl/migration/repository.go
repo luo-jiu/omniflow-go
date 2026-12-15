@@ -51,34 +51,13 @@ func (r *MigrationRepository) query(ctx context.Context) *pgquery.Query {
 	return pgquery.Use(r.dbWithContext(ctx))
 }
 
-// CreateTaskInput 是创建迁移任务所需的字段。
-type CreateTaskInput struct {
-	ID             string
-	ActorID        string
-	LibraryID      int64
-	RootNodeID     int64
-	TargetProvider string
-	TotalObjects   int32
-	TotalBytes     int64
-}
-
-// CreateItemInput 是创建迁移子项所需的字段。
-type CreateItemInput struct {
-	StorageObjectID int64
-	SourceProvider  string
-	SourceBucket    string
-	SourceKey       string
-	TargetKey       string
-	FileSize        int64
-}
-
 // CreateTaskWithItems 在单个事务中创建任务及其所有子项。
 // 上层调用方必须在事务中调用本方法（即外层使用 GormTransactor.WithinTx 包裹），
 // 仓储自身不显式开启事务以保持事务边界统一在 usecase 层。
 func (r *MigrationRepository) CreateTaskWithItems(
 	ctx context.Context,
-	task CreateTaskInput,
-	items []CreateItemInput,
+	task domain.CreateTaskInput,
+	items []domain.CreateItemInput,
 ) (domain.Task, error) {
 	now := time.Now().UTC()
 	taskRow := &pgmodel.MigrationTask{
@@ -145,19 +124,10 @@ func (r *MigrationRepository) GetTask(ctx context.Context, id string) (domain.Ta
 	return taskToDomain(&row), nil
 }
 
-// ListTasksFilter 控制 ListTasks 的过滤条件。
-type ListTasksFilter struct {
-	ActorID           string
-	LibraryID         int64
-	OpenLibrariesOnly bool
-	Statuses          []string
-	Limit             int
-}
-
 // ListTasks 拉取 actor + library 维度的任务列表，按创建时间降序。
 func (r *MigrationRepository) ListTasks(
 	ctx context.Context,
-	filter ListTasksFilter,
+	filter domain.ListTasksFilter,
 ) ([]domain.Task, error) {
 	tx := r.dbWithContext(ctx).Model(&pgmodel.MigrationTask{})
 	if filter.ActorID != "" {

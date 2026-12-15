@@ -25,6 +25,26 @@ const (
 	ItemStatusSkipped = "skipped"
 )
 
+// CreateTaskInput 表示待入队的迁移任务，状态与进度由任务生命周期决定。
+type CreateTaskInput struct {
+	ID             string
+	ActorID        string
+	LibraryID      int64
+	RootNodeID     int64
+	TargetProvider string
+	TotalObjects   int32
+	TotalBytes     int64
+}
+
+// ListTasksFilter 按发起者、资料库可见性与任务状态限定查询范围。
+type ListTasksFilter struct {
+	ActorID           string
+	LibraryID         int64
+	OpenLibrariesOnly bool
+	Statuses          []string
+	Limit             int
+}
+
 // Task 表示一次迁移任务的整体状态。
 type Task struct {
 	ID               string
@@ -57,6 +77,16 @@ func (t Task) IsTerminal() bool {
 	}
 }
 
+// CreateItemInput 记录入队时的源对象位置、文件大小与预分配的目标键。
+type CreateItemInput struct {
+	StorageObjectID int64
+	SourceProvider  string
+	SourceBucket    string
+	SourceKey       string
+	TargetKey       string
+	FileSize        int64
+}
+
 // TaskItem 表示任务下的单个 storage_object 迁移子项。
 type TaskItem struct {
 	ID                    int64
@@ -85,6 +115,21 @@ type StorageObjectRef struct {
 	ContentType     string
 }
 
+// SwapInput 包含切换引用时要核对的源对象信息和已验证的目标对象信息。
+type SwapInput struct {
+	OldStorageObjectID int64
+	LibraryID          int64
+	SourceProvider     string
+	SourceBucket       string
+	SourceKey          string
+	TargetProvider     string
+	TargetBucket       string
+	TargetKey          string
+	ContentLength      int64
+	ContentType        string
+	ETag               string
+}
+
 // ProgressDelta 表示进度增量更新。
 type ProgressDelta struct {
 	CompletedObjects int32
@@ -92,6 +137,13 @@ type ProgressDelta struct {
 	SkippedObjects   int32
 	TransferredBytes int64
 	CurrentObjectKey string
+}
+
+// ProviderDistribution 是按存储提供方去重后的物理对象分布。保留旧接口的下划线字段名。
+type ProviderDistribution struct {
+	Provider   string `json:"provider"`
+	FileCount  int64  `json:"file_count"`
+	TotalBytes int64  `json:"total_bytes"`
 }
 
 // BucketFileUsage 是节点属性中的逻辑文件统计。同一对象的两个文件引用分别计数。

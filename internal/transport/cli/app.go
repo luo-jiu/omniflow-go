@@ -4,8 +4,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -169,7 +170,6 @@ func (a *App) buildCommandTree() *command {
 	auth := &command{
 		Name:     "auth",
 		Summary:  "help.auth.summary",
-		Usage:    "of auth <login|status|whoami|logout> [flags]",
 		Children: map[string]*command{},
 	}
 	auth.Children["login"] = &command{
@@ -236,7 +236,6 @@ func (a *App) buildCommandTree() *command {
 	lib := &command{
 		Name:     "lib",
 		Summary:  "help.lib.summary",
-		Usage:    "of lib <ls|get|tree-revision|session> [flags]",
 		Children: map[string]*command{},
 	}
 	lib.Children["ls"] = &command{
@@ -290,7 +289,6 @@ func (a *App) buildCommandTree() *command {
 	fs := &command{
 		Name:     "fs",
 		Summary:  "help.fs.summary",
-		Usage:    "of fs <mkdir|read|write|cp|copy-tasks|rename|rename-batch|rename-status|configure|mv|rm|ls|search|tags|tags-update|archive|recycle|path> [flags]",
 		Children: map[string]*command{},
 	}
 	fs.Children["mkdir"] = &command{
@@ -302,7 +300,7 @@ func (a *App) buildCommandTree() *command {
 			{"--name <name>", "help.flag.directoryName"},
 			{"--parent-id <id>", "help.flag.parentNodeID"},
 			{"--parent-path <p>", "help.flag.parentPath"},
-			{"--conflict-policy", "help.flag.nameConflictPolicy"},
+			{"--conflict-policy <error|auto_rename>", "help.flag.nameConflictPolicy"},
 			{"--base-url <url>", "help.flag.baseURL"},
 			{"--dry-run", "help.flag.dryRun"},
 			{"--json", "help.flag.json"},
@@ -331,15 +329,15 @@ func (a *App) buildCommandTree() *command {
 	}
 	fs.Children["write"] = &command{
 		Name: "write", Summary: "help.fs.write.summary",
-		Usage: "of fs write --library-id <id> --node-id <id> --file <path> [--expected-storage-key <key>] [--dry-run] [--json]",
+		Usage: "of fs write --library-id <id> --node-id <id> --file <path> [--expected-storage-key <key>] [--dry-run] [--json] [--base-url <url>]",
 		Flags: []commandFlag{
-			{"--library-id <id>", ""},
-			{"--node-id <id>", ""},
-			{"--file <path>", ""},
+			{"--library-id <id>", "help.flag.requiredLibraryID"},
+			{"--node-id <id>", "help.flag.fileNodeID"},
+			{"--file <path>", "help.flag.contentFile"},
 			{"--expected-storage-key <key>", "help.flag.expectedStorageKey"},
-			{"--dry-run", ""},
-			{"--json", ""},
-			{"--base-url <url>", ""},
+			{"--dry-run", "help.flag.dryRun"},
+			{"--json", "help.flag.json"},
+			{"--base-url <url>", "help.flag.baseURL"},
 		},
 		Examples: []string{"of fs write --library-id 3 --node-id 9 --file ./notes.txt --dry-run --json"},
 		Run:      a.runFSWrite,
@@ -551,7 +549,7 @@ func (a *App) buildCommandTree() *command {
 			{"--library-id <id>", "help.flag.requiredLibraryID"},
 			{"--keyword <kw>", "help.flag.nodeKeyword"},
 			{"--tag-ids <list>", "help.flag.tagIDs"},
-			{"--tag-match-mode", "help.flag.tagMatchMode"},
+			{"--tag-match-mode <mode>", "help.flag.tagMatchMode"},
 			{"--limit <n>", "help.flag.maxResults"},
 			{"--base-url <url>", "help.flag.baseURL"},
 			{"--json", "help.flag.json"},
@@ -593,7 +591,6 @@ func (a *App) buildCommandTree() *command {
 	archive := &command{
 		Name:     "archive",
 		Summary:  "help.fs.archive.summary",
-		Usage:    "of fs archive <batch-set-built-in-type> [flags]",
 		Children: map[string]*command{},
 	}
 	archive.Children["batch-set-built-in-type"] = &command{
@@ -616,7 +613,6 @@ func (a *App) buildCommandTree() *command {
 	recycle := &command{
 		Name:     "recycle",
 		Summary:  "help.fs.recycle.summary",
-		Usage:    "of fs recycle <ls|clear|restore|hard> [flags]",
 		Children: map[string]*command{},
 	}
 	recycle.Children["ls"] = &command{
@@ -691,7 +687,6 @@ func (a *App) buildCommandTree() *command {
 	pathCmd := &command{
 		Name:     "path",
 		Summary:  "help.fs.path.summary",
-		Usage:    "of fs path <resolve> [flags]",
 		Children: map[string]*command{},
 	}
 	pathCmd.Children["resolve"] = &command{
@@ -716,7 +711,6 @@ func (a *App) buildCommandTree() *command {
 	config := &command{
 		Name:     "config",
 		Summary:  "help.config.summary",
-		Usage:    "of config <show> [flags]",
 		Children: map[string]*command{},
 	}
 	config.Children["show"] = &command{
@@ -737,7 +731,6 @@ func (a *App) buildCommandTree() *command {
 	browserMap := &command{
 		Name:     "browser-map",
 		Summary:  "help.browser-map.summary",
-		Usage:    "of browser-map <ls|resolve|create|update|rm> [flags]",
 		Children: map[string]*command{},
 	}
 	browserMap.Children["ls"] = &command{
@@ -825,7 +818,6 @@ func (a *App) buildCommandTree() *command {
 	browserBookmark := &command{
 		Name:     "browser-bookmark",
 		Summary:  "help.browser-bookmark.summary",
-		Usage:    "of browser-bookmark <tree|match|create|update|move|rm> [flags]",
 		Children: map[string]*command{},
 	}
 	browserBookmark.Children["tree"] = &command{
@@ -954,7 +946,6 @@ func (a *App) buildCommandTree() *command {
 	upload := &command{
 		Name:     "upload",
 		Summary:  "help.upload.summary",
-		Usage:    "of upload <file> [flags]",
 		Children: map[string]*command{},
 	}
 	upload.Children["file"] = &command{
@@ -983,7 +974,6 @@ func (a *App) buildCommandTree() *command {
 	resourceMonitor := &command{
 		Name:     "resource-monitor",
 		Summary:  "help.resource-monitor.summary",
-		Usage:    "of resource-monitor <overview|sample> [flags]",
 		Children: map[string]*command{},
 	}
 	resourceMonitor.Children["overview"] = &command{
@@ -1019,7 +1009,6 @@ func (a *App) buildCommandTree() *command {
 	storage := &command{
 		Name:     "storage",
 		Summary:  "help.storage.summary",
-		Usage:    "of storage <migrate|distribution|migration|recover-image|recover-file|attach-orphans|cleanup-mounted> [flags]",
 		Children: map[string]*command{},
 	}
 	for _, kind := range []string{"image", "file"} {
@@ -1094,7 +1083,6 @@ func (a *App) buildCommandTree() *command {
 	migration := &command{
 		Name:     "migration",
 		Summary:  "help.storage.migration.summary",
-		Usage:    "of storage migration <ls|status|cancel> [flags]",
 		Children: map[string]*command{},
 	}
 	migration.Children["ls"] = &command{
@@ -1149,7 +1137,20 @@ func (a *App) buildCommandTree() *command {
 	storage.Children["migration"] = migration
 	root.Children["storage"] = storage
 
+	root.populateGroupUsage("of")
 	return root
+}
+
+// 组用法和子命令列表共用命令树。根用法、叶子用法仍保留各自的参数约束。
+func (cmd *command) populateGroupUsage(path string) {
+	for name, child := range cmd.Children {
+		if len(child.Children) != 0 {
+			childPath := path + " " + name
+			choices := slices.Sorted(maps.Keys(child.Children))
+			child.Usage = childPath + " <" + strings.Join(choices, "|") + "> [flags]"
+			child.populateGroupUsage(childPath)
+		}
+	}
 }
 
 func (a *App) printCommandHelpTo(cmd *command, out io.Writer, options helpOptions) {
@@ -1169,14 +1170,8 @@ func (a *App) printCommandHelpTo(cmd *command, out io.Writer, options helpOption
 	}
 
 	if len(cmd.Children) > 0 {
-		keys := make([]string, 0, len(cmd.Children))
-		for key := range cmd.Children {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-
 		fmt.Fprintf(out, "\n%s:\n", a.locale.text("help.commands", nil))
-		for _, key := range keys {
+		for _, key := range slices.Sorted(maps.Keys(cmd.Children)) {
 			child := cmd.Children[key]
 			if child == nil {
 				continue

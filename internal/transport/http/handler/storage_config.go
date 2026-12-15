@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"omniflow-go/internal/config"
-	objectrepo "omniflow-go/internal/repository/object"
 	"omniflow-go/internal/storage"
 
 	"github.com/gin-gonic/gin"
@@ -399,13 +398,9 @@ func (h *StorageConfigHandler) saveAndReload(cfg *config.StorageConfig) error {
 		return err
 	}
 
-	// 写文件后 fsnotify watcher 会自动触发 reload，
-	// 但也主动 reload 以确保当前请求返回后配置已生效
-	factory := storage.ProviderFactory(objectrepo.NewObjectStorageByConfig)
-	if _, err := h.registry.Reload(cfg, factory); err != nil {
-		return err
-	}
-	return nil
+	// 复用启动时装配的工厂，当前请求返回前立即应用配置，不等待文件监听。
+	_, err := h.registry.Reload(cfg, nil)
+	return err
 }
 
 // --- 转换函数 ---

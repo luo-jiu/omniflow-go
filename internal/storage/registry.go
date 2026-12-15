@@ -13,12 +13,15 @@ import (
 
 // StorageRegistry 管理多个命名存储 provider 实例，支持热加载。
 type StorageRegistry struct {
+	// 文件监听和 HTTP 可同时重载。串行交接实例所有权，创建和清理期间仍允许读取。
+	reloadMu     sync.Mutex
 	mu           sync.RWMutex
 	providers    map[string]ObjectStorage
 	cleanups     map[string]func()
 	defaultAlias string
 	routingRules []config.RoutingRule
 	storageCfg   *config.StorageConfig
+	factory      ProviderFactory
 }
 
 // NewStorageRegistry 创建空的存储注册表。
@@ -164,6 +167,7 @@ func (r *StorageRegistry) Resolve(fileSize int64, ext string, mimeType string) (
 }
 
 // Reload 使用新配置重新加载 provider 实例。
+// 首次装载时传入工厂，之后传 nil 复用上次成功装载的工厂。
 // 同名且配置未变的 provider 复用现有实例。
 // 返回被移除的旧 provider 别名列表。
 func (r *StorageRegistry) Reload(cfg *config.StorageConfig, factory ProviderFactory) ([]string, error) {
@@ -171,21 +175,33 @@ func (r *StorageRegistry) Reload(cfg *config.StorageConfig, factory ProviderFact
 		return nil, err
 	}
 
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
 	newProviders := make(map[string]ObjectStorage, len(cfg.Providers))
 	newCleanups := make(map[string]func(), len(cfg.Providers))
+	reused := make(map[string]bool, len(cfg.Providers))
 
 	r.mu.RLock()
 	oldProviders := r.providers
 	oldCleanups := r.cleanups
 	oldCfg := r.storageCfg
+	if factory == nil {
+		factory = r.factory
+	}
 	r.mu.RUnlock()
+	if factory == nil {
+		return nil, fmt.Errorf("storage provider factory is not configured")
+	}
 
-	for alias, pcfg := range cfg.Providers {
+	for _, alias := range sortedProviderAliases(cfg.Providers) {
+		pcfg := cfg.Providers[alias]
 		if oldCfg != nil {
 			if oldPcfg, ok := oldCfg.Providers[alias]; ok && providerConfigEqual(oldPcfg, pcfg) {
 				if store, ok := oldProviders[alias]; ok {
 					newProviders[alias] = store
 					newCleanups[alias] = oldCleanups[alias]
+					reused[alias] = true
 					continue
 				}
 			}
@@ -193,11 +209,8 @@ func (r *StorageRegistry) Reload(cfg *config.StorageConfig, factory ProviderFact
 
 		store, cleanup, err := factory(alias, pcfg)
 		if err != nil {
-			for _, c := range newCleanups {
-				if c != nil {
-					c()
-				}
-			}
+			// 失败只清理本轮创建的实例，原配置和复用实例仍然有效。
+			closeUnretainedProviders(newCleanups, reused)
 			return nil, fmt.Errorf("create provider %q: %w", alias, err)
 		}
 		newProviders[alias] = store
@@ -205,12 +218,9 @@ func (r *StorageRegistry) Reload(cfg *config.StorageConfig, factory ProviderFact
 	}
 
 	var removed []string
-	for alias, cleanup := range oldCleanups {
+	for alias := range oldProviders {
 		if _, exists := newProviders[alias]; !exists {
 			removed = append(removed, alias)
-			if cleanup != nil {
-				cleanup()
-			}
 		}
 	}
 
@@ -220,8 +230,11 @@ func (r *StorageRegistry) Reload(cfg *config.StorageConfig, factory ProviderFact
 	r.defaultAlias = cfg.DefaultProvider
 	r.routingRules = cfg.RoutingRules
 	r.storageCfg = cfg
+	r.factory = factory
 	r.mu.Unlock()
 
+	// 切换成功后再释放被替换或移除的旧实例。同名替换不计入移除列表。
+	closeUnretainedProviders(oldCleanups, reused)
 	if len(removed) > 0 {
 		slog.Info("storage providers removed during reload", "aliases", removed)
 	}
@@ -306,21 +319,30 @@ func (r *StorageRegistry) ProviderType(alias string) string {
 
 // Close 关闭所有 provider 连接。
 func (r *StorageRegistry) Close() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
 
-	for _, cleanup := range r.cleanups {
-		if cleanup != nil {
+	r.mu.Lock()
+	cleanups := r.cleanups
+	r.providers = make(map[string]ObjectStorage)
+	r.cleanups = make(map[string]func())
+	r.factory = nil
+	r.mu.Unlock()
+	closeUnretainedProviders(cleanups, nil)
+}
+
+func closeUnretainedProviders(cleanups map[string]func(), reused map[string]bool) {
+	for alias, cleanup := range cleanups {
+		if !reused[alias] && cleanup != nil {
 			cleanup()
 		}
 	}
-	r.providers = make(map[string]ObjectStorage)
-	r.cleanups = make(map[string]func())
 }
 
 func providerConfigEqual(a, b config.ProviderConfig) bool {
 	return a.Type == b.Type &&
 		a.Endpoint == b.Endpoint &&
+		a.PublicEndpoint == b.PublicEndpoint &&
 		a.AccessKey == b.AccessKey &&
 		a.SecretKey == b.SecretKey &&
 		a.UseSSL == b.UseSSL &&

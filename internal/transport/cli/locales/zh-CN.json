@@ -103,6 +103,7 @@
   "help.flag.browseParent": "查询直接子节点（默认从根目录开始）",
   "help.flag.builtInType": "内置类型",
   "help.flag.clearBookmarkIcon": "清除书签图标",
+  "help.flag.contentFile": "要保存的本机 UTF-8 文本文件（最多 8 MiB）",
   "help.flag.contentType": "覆盖内容类型（可选）",
   "help.flag.copyOperationID": "提交或查询同一项复制操作",
   "help.flag.copyTaskID": "查询一项操作及其已提交结果",

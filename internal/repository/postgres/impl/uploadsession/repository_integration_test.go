@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	domain "omniflow-go/internal/domain/uploadsession"
+
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -32,7 +34,7 @@ func TestCompletionReceiptRoundTrip(t *testing.T) {
 	now := time.Now().UTC()
 	uploadID := "test-upload-" + uuid.NewString()
 	operationID := "test-operation-" + uuid.NewString()
-	_, err = repo.Create(ctx, CreateInput{
+	_, err = repo.Create(ctx, domain.CreateInput{
 		ID:              uploadID,
 		LibraryID:       2,
 		ActorID:         "integration-test-actor",
