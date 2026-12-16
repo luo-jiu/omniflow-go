@@ -36,7 +36,7 @@ type ObjectStorage interface {
 
 	// PresignedPutObject 颁发单端点 PUT 直传的预签名 URL。
 	PresignedPutObject(ctx context.Context, objectName string, expiry time.Duration) (string, error)
-	// StatObject 在直传 single 模式 complete 阶段校验对象是否真实写入。
+	// StatObject 校验对象信息。对象明确缺失时错误应匹配 fs.ErrNotExist。
 	StatObject(ctx context.Context, objectName string) (ObjectInfo, error)
 	// GetObject 流式读对象，调用方负责关闭 reader。用于跨 provider 物理迁移。
 	GetObject(ctx context.Context, objectName string) (io.ReadCloser, ObjectInfo, error)
@@ -49,7 +49,7 @@ type ObjectStorage interface {
 	PresignedUploadPart(ctx context.Context, objectName string, uploadID string, partNumber int, expiry time.Duration) (string, error)
 	// CompleteMultipartUpload 合并所有分片，完成上传。
 	CompleteMultipartUpload(ctx context.Context, objectName string, uploadID string, parts []MultipartUploadPart) error
-	// AbortMultipartUpload 取消分片上传，清理已上传分片。
+	// AbortMultipartUpload 幂等回收分片。分片会话已经不存在时返回 nil。
 	AbortMultipartUpload(ctx context.Context, objectName string, uploadID string) error
 	// ListParts 列出已上传的分片。
 	ListParts(ctx context.Context, objectName string, uploadID string) ([]MultipartUploadPart, error)

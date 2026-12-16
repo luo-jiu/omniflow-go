@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -188,10 +189,13 @@ func (s *Store) PresignedPutObject(
 	return u.String(), nil
 }
 
-// StatObject 在 single 模式 complete 阶段校验对象是否真实写入。
+// StatObject 仅将明确不存在的 key 映射为 fs.ErrNotExist，网络或权限错误保留原类型。
 func (s *Store) StatObject(ctx context.Context, objectName string) (storage.ObjectInfo, error) {
 	info, err := s.client.StatObject(ctx, s.bucket, objectName, minio.StatObjectOptions{})
 	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return storage.ObjectInfo{}, fmt.Errorf("stat object: %w: %w", fs.ErrNotExist, err)
+		}
 		return storage.ObjectInfo{}, fmt.Errorf("stat object: %w", err)
 	}
 	return storage.ObjectInfo{
@@ -312,6 +316,10 @@ func (s *Store) AbortMultipartUpload(
 ) error {
 	err := s.core.AbortMultipartUpload(ctx, s.bucket, objectName, uploadID)
 	if err != nil {
+		// 已取消、已合并都没有待回收的分片。调用方还会单独清理未提交的最终对象。
+		if minio.ToErrorResponse(err).Code == "NoSuchUpload" {
+			return nil
+		}
 		return fmt.Errorf("abort multipart upload: %w", err)
 	}
 	return nil
@@ -338,6 +346,9 @@ func (s *Store) ListParts(
 		}
 		if !resp.IsTruncated {
 			break
+		}
+		if resp.NextPartNumberMarker <= marker {
+			return nil, fmt.Errorf("list object parts: non-advancing marker %d", resp.NextPartNumberMarker)
 		}
 		marker = resp.NextPartNumberMarker
 	}

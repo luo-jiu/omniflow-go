@@ -3,6 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -130,5 +133,34 @@ func TestIsBucketAlreadyExistsError(t *testing.T) {
 	}
 	if isBucketAlreadyExistsError(errors.New("network error")) {
 		t.Fatalf("did not expect generic error to be treated as already-exists")
+	}
+}
+
+func TestUploadObjectMissingDoesNotMaskStorageFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/test/missing" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	store, cleanup, err := NewStoreFromConfig("fake", config.ProviderConfig{Endpoint: server.URL, Bucket: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	ctx := context.Background()
+	if _, err := store.StatObject(ctx, "missing"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing key: %v", err)
+	}
+	if _, err := store.StatObject(ctx, "other"); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("denied HEAD: %v", err)
+	}
+	if err := store.AbortMultipartUpload(ctx, "missing", "id"); err != nil {
+		t.Fatalf("repeated abort: %v", err)
+	}
+	if err := store.AbortMultipartUpload(ctx, "other", "id"); err == nil {
+		t.Fatalf("denied abort should remain retryable")
 	}
 }
