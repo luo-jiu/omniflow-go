@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path"
-	"sort"
 	"strings"
 	"time"
 
@@ -34,8 +34,10 @@ type CompleteUploadSessionCommand struct {
 	Actor             actor.Actor
 	UploadID          string
 	ClientOperationID string
-	Parts             []CompletedPart
-	ConflictPolicy    NodeNameConflictPolicy
+	// FileSize 是流结束时的实际字节数，定长上传可省略。
+	FileSize       int64
+	Parts          []CompletedPart
+	ConflictPolicy NodeNameConflictPolicy
 }
 
 const (
@@ -72,10 +74,18 @@ func (u *UploadSessionUseCase) Complete(ctx context.Context, cmd CompleteUploadS
 		}
 		return decodeUploadCompletionNode(preflight)
 	}
-	if preflight.Mode == domainsession.ModeMultipart {
-		if _, err := normalizeCompletedParts(cmd.Parts); err != nil {
+	streaming := preflight.FileSize == 0
+	if streaming {
+		if _, err := signablePartLimit(preflight); err != nil {
 			return domainnode.Node{}, err
 		}
+		preflight.FileSize = cmd.FileSize
+	} else if cmd.FileSize != 0 && cmd.FileSize != preflight.FileSize {
+		return domainnode.Node{}, fmt.Errorf("%w: final size differs from initial fileSize", ErrInvalidArgument)
+	}
+	orderedParts, err := normalizeCompletedParts(preflight, cmd.Parts)
+	if err != nil {
+		return domainnode.Node{}, err
 	}
 	session, err := u.claimCompletion(ctx, cmd.Actor, cmd.UploadID, operationID)
 	if err != nil {
@@ -83,6 +93,10 @@ func (u *UploadSessionUseCase) Complete(ctx context.Context, cmd CompleteUploadS
 	}
 	if session.Status == domainsession.StatusCommitted {
 		return decodeUploadCompletionNode(session)
+	}
+	// 零长度哨兵保留至节点事务成功。失败重试仍按流式布局校验，不能退回定长校验路径。
+	if streaming {
+		session.FileSize = preflight.FileSize
 	}
 	if session.StrictParent {
 		if err := u.validateStrictParent(ctx, cmd.Actor, session.LibraryID, session.ParentID); err != nil {
@@ -96,7 +110,12 @@ func (u *UploadSessionUseCase) Complete(ctx context.Context, cmd CompleteUploadS
 		u.releaseOperationClaim(session.ID, operationID)
 		return domainnode.Node{}, fmt.Errorf("storage provider %q: %w", session.StorageProvider, err)
 	}
-	if err := completeUploadObject(ctx, store, session, cmd.Parts); err != nil {
+	if streaming {
+		err = completeStreamingObject(ctx, store, session, orderedParts)
+	} else {
+		err = completeUploadObject(ctx, store, session, orderedParts)
+	}
+	if err != nil {
 		if errors.Is(err, ErrInvalidArgument) {
 			u.releaseOperationClaim(session.ID, operationID)
 		}
@@ -162,6 +181,7 @@ func (u *UploadSessionUseCase) Complete(ctx context.Context, cmd CompleteUploadS
 			current.ID,
 			operationID,
 			created.ID,
+			session.FileSize,
 			string(resultJSON),
 			completedAt,
 			completedAt.Add(uploadCompletionReceiptTTL),
@@ -308,14 +328,10 @@ func completeUploadObject(
 	ctx context.Context,
 	store storage.ObjectStorage,
 	session domainsession.UploadSession,
-	parts []CompletedPart,
+	storageParts []storage.MultipartUploadPart,
 ) error {
 	var completeErr error
 	if session.Mode == domainsession.ModeMultipart {
-		storageParts, err := normalizeCompletedParts(parts)
-		if err != nil {
-			return err
-		}
 		completeErr = store.CompleteMultipartUpload(
 			ctx,
 			session.StorageKey,
@@ -326,13 +342,21 @@ func completeUploadObject(
 		return fmt.Errorf("%w: unsupported upload mode %q", ErrInvalidArgument, session.Mode)
 	}
 
-	// HEAD 是 single 的完成校验，也是 multipart 响应丢失后的幂等恢复判据。
+	return verifyUploadObjectSize(ctx, store, session, completeErr)
+}
+
+// HEAD 是 single 的完成校验，也是 multipart 响应丢失后的幂等恢复判据。
+func verifyUploadObjectSize(ctx context.Context, store storage.ObjectStorage, session domainsession.UploadSession, completeErr error) error {
 	info, statErr := store.StatObject(ctx, session.StorageKey)
 	if statErr != nil {
 		if completeErr != nil {
 			return fmt.Errorf("complete multipart: %w", completeErr)
 		}
-		return fmt.Errorf("%w: object not uploaded yet", ErrInvalidArgument)
+		if session.Mode == domainsession.ModeSingle && errors.Is(statErr, fs.ErrNotExist) {
+			return fmt.Errorf("%w: object not uploaded yet", ErrInvalidArgument)
+		}
+		// 存储服务抖动或分片合并后的 HEAD 失败不能视为确定未上传。
+		return fmt.Errorf("verify uploaded object: %w", statErr)
 	}
 	if info.Size != session.FileSize {
 		return fmt.Errorf(
@@ -349,31 +373,6 @@ func completeUploadObject(
 		)
 	}
 	return nil
-}
-
-func normalizeCompletedParts(parts []CompletedPart) ([]storage.MultipartUploadPart, error) {
-	if len(parts) == 0 {
-		return nil, fmt.Errorf("%w: parts must not be empty for multipart upload", ErrInvalidArgument)
-	}
-	storageParts := make([]storage.MultipartUploadPart, len(parts))
-	seen := make(map[int]struct{}, len(parts))
-	for i, part := range parts {
-		if part.PartNumber < 1 || strings.TrimSpace(part.ETag) == "" {
-			return nil, fmt.Errorf("%w: each completed part requires partNumber >= 1 and etag", ErrInvalidArgument)
-		}
-		if _, exists := seen[part.PartNumber]; exists {
-			return nil, fmt.Errorf("%w: duplicate completed part %d", ErrInvalidArgument, part.PartNumber)
-		}
-		seen[part.PartNumber] = struct{}{}
-		storageParts[i] = storage.MultipartUploadPart{
-			PartNumber: part.PartNumber,
-			ETag:       strings.TrimSpace(part.ETag),
-		}
-	}
-	sort.Slice(storageParts, func(i, j int) bool {
-		return storageParts[i].PartNumber < storageParts[j].PartNumber
-	})
-	return storageParts, nil
 }
 
 func decodeUploadCompletionNode(session domainsession.UploadSession) (domainnode.Node, error) {

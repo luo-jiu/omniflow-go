@@ -1,23 +1,14 @@
-# 直传 MinIO 上传链路（终态）
+# 资料库直传 MinIO
 
-更新时间：2026-09-22
-状态：已落地（前端 + 后端 + CLI）
+更新时间 2026-12-16
 
 ## 1. 背景与决策
 
-OmniFlow 的上传链路从 proxy 模式（client → backend → MinIO）切换为客户端直传 MinIO。原因：
-- proxy 模式下后端 SDK 内部 buffer + 4 路并发让 ProgressReader 字节计数“领先于”真实网络出口字节，对远端 MinIO 的进度不准；
-- 多客户端、CLI 也要走同一套上传链路，proxy 模式下后端进程要把所有字节都过一遍，资源浪费且不可扩展；
-- 直传配 S3 multipart + presigned URL 是行业标准，跨厂商可移植，未来切其他 S3 兼容存储零成本。
+桌面端和 CLI 通过同一组接口创建上传会话、申请签名、提交结果。文件字节由客户端直接 PUT 到对象存储，Go 服务负责权限、会话和节点事务。客户端按分片汇总传输进度，完整上传后还需取得节点回执。
 
-终态决策（已锁定）：
-- **协议**：S3 Multipart Upload + Presigned PUT URL；不做秒传（私有空间无去重收益）。
-- **会话存储**：Postgres `upload_sessions` 表（多实例就绪、崩溃可恢复）。
-- **续约模型**：双层 TTL：会话 lease（DB `expires_at`，24h 可续）+ presigned URL 签名（1h 不可改，按需重发）。
-- **客户端覆盖**：Electron 主进程 + CLI 共用同一套后端 7 端点。
-- **完成语义**：客户端为 complete 生成稳定 `clientOperationId`；后端保留 7 天完成回执并支持结果核对。
-- **proxy 旧链路**：上传相关的 `UploadAndCreateNode` / multipart proxy / 进度轮询基础设施 整套删除。
-- **存储 key 命名**：`libraries/{libraryId}/{uuid}.{ext}` 由后端 `init` 阶段生成，客户端不可写——避免越权。
+- PostgreSQL 的 `upload_sessions` 表保存会话和完成回执。客户端要在重启后核对提交，需要保留 `clientOperationId`。复用未完成分片还需保留 `uploadId` 和可重新定位的同一份源文件。
+- 会话租约默认 24 小时，可续约。预签名地址默认一小时有效，过期需要重新签发。完成回执保留七天。
+- 后端在初始化阶段生成存储键 `libraries/{libraryId}/{uuid}.{ext}`，后续请求按 `uploadId` 查找对应对象。
 
 ## 2. API 契约
 
@@ -31,17 +22,30 @@ OmniFlow 的上传链路从 proxy 模式（client → backend → MinIO）切换
 | GET | `/api/v1/upload/complete/status?clientOperationId=…` | 核对 complete 的权威结果 |
 | DELETE | `/api/v1/upload/:uploadId` | MinIO Abort + 删 session 行 |
 
-**模式分流**：`fileSize ≤ 16 MiB` → `single`（1 个 PUT，无 InitiateMultipart）；否则 `multipart`，`partSize=16 MiB`。
+**分片布局**由[初始化计划](../../internal/usecase/upload_session_parts.go)决定。定长上传需要提供确定的正数 `fileSize`，在上传期间始终使用本次 `init` 返回的 `partSize`、`totalParts` 和 `mode`。
+
+- 不超过 16 MiB 的文件使用 `single`，整个对象用一次 PUT 写入，签名编号为 1。
+- 更大的文件使用 `multipart`。片长取 16 MiB、配置的 `upload.chunk_size_bytes` 和满足 10,000 片上限所需的最小整 MiB 片长三者中的最大值，且不超过文件长度与 5 GiB。按默认配置，6 GiB 的文件分成 384 片，单个文件超过 156.25 GiB 才需要调大片长。
+- 超过 10,000 个 5 GiB 分片可覆盖范围的文件在创建存储会话前拒绝。各部署仍需遵守具体存储端的限制。参见 [S3 分片限制](https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html)。
+- 签名可请求范围内的任意子集，也可为重试重新签发同一片。合并前要求每片有且仅有一个非空 ETag，按编号归位后提交。签名与完成只依赖会话持久化的片长，热更新配置不会改变既有会话的分片边界。
+
+**未知长度的流式上传**复用同一组端点和权限。先部署服务端，新客户端需核对初始化应答后再传输。
+
+1. `init` 必须显式传 `streaming: true`、`fileSize: 0`、`strictParent: true`、有效的 `parentId` 和非空 `storageProvider`，同时提供 `libraryId` 和 `fileName`。返回 `streaming: true`、`mode: "multipart"`、`totalParts: 0`，片长取配置值并限制在 16 MiB 至 5 GiB。未声明流式上传时继续拒绝零字节文件，定长响应省略 `streaming`。
+2. 使用返回的片长依次上传，片号为 1 至 10,000。末片可以不足一片，刚好整片结束时无需额外空片。默认单流最大 156.25 GiB。超过上限需取消。列片、签名、续约、取消与过期回收沿用原端点。
+3. 源端正常结束后，`complete` 传实际正数 `fileSize`、连续完整的 `parts` 和稳定的 `clientOperationId`。服务端按实际长度计算片数，核对存储列片的编号、ETag 和每片长度。合并后用 HEAD 复核总长，再按正常流程创建节点。若上次合并已成功而分片会话消失，重试时按本会话唯一对象键和 HEAD 长度恢复。源端出错应取消，提交状态不确定时先核对回执。
+4. PostgreSQL 保留现有表结构。流式待完成会话以 `multipart` 和 `file_size = 0` 表示，真实长度在节点和回执提交的同一事务中写回。字节数始终按验证通过的最终长度登记。显式选择存储沿用定长上传语义，路由条件 `maxFileSizeBytes` 仅用于自动选路。服务端当前未另设账号或资料库字节配额，部署端的对象容量限制仍然适用。
 
 **conflictPolicy** 在 `complete` 阶段透传给 `NodeUseCase.Create`，支持 `error / auto_rename / replace`。Session 表不存策略，避免 schema 漂移。
 
-`init` 可选接收 `strictParent=true`。该标志只保存目标目录语义，不改变普通上传默认值；启用时 init 先要求 `parentId` 是当前资料库目录，complete 再次要求同一目录存在且属于该资料库。父目录删除或跨库后返回 404/参数错误，不回退资料库根目录。Agent file-output 使用此标志，普通上传与 CLI 省略它保持历史兼容。
+`init` 可选接收 `strictParent=true`。该标志只保存目标目录语义，不改变普通上传默认值；启用时 init 先要求 `parentId` 是当前资料库目录，complete 再次要求同一目录存在且属于该资料库。父目录删除或跨库后返回 404/参数错误，不回退资料库根目录。Agent file-output 和流式上传使用此标志。普通文件上传继续允许省略。
 
 **complete / reconciliation 契约**：
 
 - 新客户端在 complete body 中传稳定、最长 128 字符的 `clientOperationId`；旧客户端未传时，后端使用 `upload:<uploadId>` 保持兼容。
 - `upload_sessions.status` 从 `pending` 转为 `committed`，并保存 `completed_node_id / completion_result / completed_at`；node 创建与回执写入同一个 PostgreSQL 事务。
 - 重复 complete 使用同一 operation 时直接重放已保存的 node；multipart complete 响应丢失时，后端可用对象 `HEAD + size` 确认 MinIO 是否已完成。
+- 单次 PUT 的对象明确缺失或存储长度与申报值不符时返回参数错误。遇到 HEAD 网络故障或合并成功后无法确认对象时保留完成操作，客户端按结果不明处理。
 - status 查询当前只返回 `unknown / committed`；`committed` 同时返回提交时的 node 快照。未命中、其他 actor、过期回执及 pending 均返回 `unknown`。pending 包含 complete 已认领、对象正在完成或节点事务尚未提交的状态，不能证明最终未提交。协议类型中的 `uncommitted` 仅为旧客户端兼容保留，当前后端没有可证明终局未提交的持久状态，不再由 pending 推导该值。
 - 网络错误、`408 / 429 / 5xx` 属于提交结果不确定，客户端先查询 status；仍不明确时保留 session，禁止自动 abort、重传或创建第二份结果。
 - `404 / 410` 和其他明确 `4xx` 属于确定失败，可按普通失败路径收尾。
@@ -74,38 +78,31 @@ abort    ──→ 原子认领 cleanup，回收对象后删行
 
 ## 4. 客户端覆盖
 
-- **Electron 主进程**：`electron/ipc/http.ts::http:upload:presigned-put` IPC handler。文件用 `fs.createReadStream({start, end})` 切片 + `https.request({method:'PUT', headers:{'Content-Length': ...}})` 流式 PUT。进度通过 80 ms throttle 的 `http:upload:progress` 事件回报，渲染进程按 partNumber 合并。
-- **渲染进程**：`src/modules/upload-center/services/upload-direct.ts::runDirectUpload` 是共享流程：init → 4 并发 sign+PUT → complete，心跳 + abort 都在这里收口。`UploadManager.defaultExecutor` 和 `uploadLocalPathAndCreateNode` 共用这条链路。
+- 桌面端本地文件与浏览器入库共用直传会话。客户端决定数据来源、传输并发和缓冲预算，服务端接收相同的分片清单。详见[前端直传](../../../omniflow-app/docs/upload-direct-architecture.md)。
 - **CLI**：`of upload file --library-id N --file PATH [--parent-id N] [--storage-provider X] [--conflict-policy P]`。命令在 `internal/transport/cli/command_upload.go`，client 方法在 `internal/transport/cli/client.go::Upload*`。捕 SIGINT 触发 `UploadAbort`。
-
-`UploadTaskInput` 形状不动 → 嗅探 / 浏览器下载 / 自动导入链路（`useResourceImportToLibrary`、`useEmbeddedBrowserDownloadImport`、`auto-import/runner`、`useDirectoryUpload`）零改动。
 
 ## 5. Janitor
 
-`UploadSessionUseCase.NewWithJanitor` 启动 5 min ticker：
+`NewUploadSessionUseCaseWithJanitor` 每五分钟检查一次到期会话，服务退出时由 bootstrap 停止。
 - 扫 `repo.ListExpiredBefore(now)`；
 - 对 pending 行先用 `expires_at` 条件原子认领；认领成功后回收 multipart 分片及可能已经合并的对象，single 同样删除已 PUT 对象；
 - 对 committed 行只删除过期回执；
-- provider 暂时不可用时保留已认领行，短租约过期后重试。
+- 显式取消与过期回收使用同一清理逻辑。对象存储确认分片会话已不存在时继续清理最终对象。取消分片、访问存储或删除对象失败时保留已认领行，短租约过期后重试。
 
-模式直抄 `multipart_upload.go` janitor pattern，bootstrap 注册 stop 钩子。
+如果对象存储已接受新会话而数据库建单失败，服务会尝试立即取消分片。此时若对象存储同时不可达，数据库中可能没有可供后台扫描的记录。建议在存储端配置未完成分片的生命周期清理，并为长任务留足时间。
 
 ## 6. 数据访问
 
 - `upload_sessions` 表的所有 CRUD 走 gorm/gen 生成的 query 方法（`q.UploadSession.WithContext(ctx)…`）；
 - 唯一例外是迁移文件 `docs/schema/2026-05-07-upload-sessions.sql`；
 - 事务边界放在 usecase 层：MinIO complete 是事务外副作用；node 创建与 `committed` 回执写入同一个 PostgreSQL 事务，成功审计只在事务提交后记录。
-- `upload_session_completion.go` 收口 complete、operation 认领、回执解码和 reconciliation；`upload_session.go` 保留 init/sign/list/renew/abort/janitor。
+- `upload_session_completion.go` 负责提交、认领、回执解码与核对。`upload_session_parts.go` 计算分片布局并核验清单。`upload_session.go` 保留初始化、签名、列片、续约、取消及过期回收。
 
 ## 7. 不变约束
 
-1. `UploadTaskInput` / `UploadManagerEvent` 形状不变 → UI / 嗅探 / 下载链路 0 改动。
-2. 客户端持有 `uploadId`、`storageKey` 后端拥有 → 切其他 S3 厂商只换 MinIO 实现。
-3. `parts:[{partNumber, etag}]` complete 协议 → AWS S3 / Aliyun OSS / Tencent COS / Cloudflare R2 全兼容。
-4. `ObjectStorage` 是 port → 未来加 STS 临时凭证只换 sign 内部，对外契约不变。
-5. 续约抽象到 lease（DB）+ URL（无状态）两层 → 切 Redis lease 只动 repo。
-6. CLI 与 Electron 共用同一套后端流程 → 后端动一处，所有客户端受益。
-7. complete 的 operation ID 是幂等身份，不是权限；actor 校验、资料库写权限和 node 创建校验仍独立执行。
+1. 后端只接收上传元数据和提交清单，客户端直接向预签名地址写入对象内容。
+2. 每次签名和提交都需要校验当前账号和资料库权限，`clientOperationId` 仅用于幂等和状态核对。
+3. 更换对象存储实现时，需验证预签名、ETag、列片分页、取消、缺失对象的错误映射和服务端容量限制。
 
 ## 8. 旧调用迁移
 
@@ -114,5 +111,9 @@ abort    ──→ 原子认领 cleanup，回收对象后删行
 `http:upload:formdata` 保留：仅服务于头像这类小文件、走后端 `POST /api/v1/files/upload` 代理保存的旧链路。
 
 ## 9. 状态核对回归
+
+[流式会话测试](../../internal/usecase/upload_session_stream_test.go)覆盖签名边界、权限撤回、列片校验、最终尺寸、事务和幂等重放。
+
+[分片与清理测试](../../internal/usecase/upload_session_parts_test.go)使用尺寸计算、假存储及 SQL mock 验证分片边界、签名范围、提交清单和失败后清理。大文件样例只校验布局，未进行同等体积的真实传输。
 
 `upload_session_status_test.go` 使用 sqlmock 验证同一 operation 先 pending/unknown 后 committed、未命中/过期/非完成状态保持 unknown、查询限定 actor，以及命中回执后的当前资料库 read 权限。权限撤销返回现有 403 语义，未命中不查询或披露其他 operation 的库归属。测试不读写真实资料库，不新增 schema 或 endpoint。

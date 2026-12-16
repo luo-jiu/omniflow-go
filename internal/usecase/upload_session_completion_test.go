@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"testing"
 
 	domainnode "omniflow-go/internal/domain/node"
@@ -46,17 +47,42 @@ func TestCompleteUploadObjectRecoversAfterLostMultipartResponse(t *testing.T) {
 		StorageKey:    "libraries/2/file.bin",
 		MinioUploadID: "minio-1",
 		FileSize:      32,
+		PartSize:      16,
 	}
 
-	err := completeUploadObject(context.Background(), store, session, []CompletedPart{
+	ordered, err := normalizeCompletedParts(session, []CompletedPart{
 		{PartNumber: 2, ETag: "etag-2"},
 		{PartNumber: 1, ETag: "etag-1"},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = completeUploadObject(context.Background(), store, session, ordered)
 	if err != nil {
 		t.Fatalf("expected HEAD recovery to succeed, got %v", err)
 	}
 	if len(store.gotParts) != 2 || store.gotParts[0].PartNumber != 1 || store.gotParts[1].PartNumber != 2 {
 		t.Fatalf("expected sorted parts, got %+v", store.gotParts)
+	}
+}
+
+func TestCompleteUploadObjectSeparatesMissingFromUncertain(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		statErr error
+		invalid bool
+	}{
+		{domainsession.ModeSingle, fs.ErrNotExist, true},
+		{domainsession.ModeSingle, context.DeadlineExceeded, false},
+		{domainsession.ModeMultipart, context.DeadlineExceeded, false},
+		{domainsession.ModeMultipart, fs.ErrNotExist, false},
+	} {
+		store := &completionObjectStorage{statErr: tc.statErr}
+		session := domainsession.UploadSession{Mode: tc.mode, StorageKey: "test", FileSize: 32}
+		err := completeUploadObject(context.Background(), store, session, nil)
+		if err == nil || errors.Is(err, ErrInvalidArgument) != tc.invalid || (!tc.invalid && !errors.Is(err, tc.statErr)) {
+			t.Fatalf("mode=%s HEAD=%v: %v", tc.mode, tc.statErr, err)
+		}
 	}
 }
 

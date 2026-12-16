@@ -48,7 +48,8 @@ GOCACHE=/tmp/go-build go test -count=1 -v -run '^TestAPI(RouteInventory|Anonymou
 
 ### 直传与重名
 
-- [直传接口](../architecture/upload-direct-design.md)由后端分配存储键。按 init 返回的模式和分片布局上传，`partSize` 受[服务配置与下限](../../internal/usecase/upload_session.go)影响。指定 [`strictParent`](../schema/2026-09-22-upload-strict-parent.sql) 后 init 与 complete 都要求原目录有效，禁止回退到根目录。
+- [直传接口](../architecture/upload-direct-design.md)由后端分配存储键。按 init 返回的模式和[分片布局](../../internal/usecase/upload_session_parts.go)上传。超大文件自动增大片长以满足 10,000 片限制，签名不可越界，合并前核验分片编号与 ETag 清单。指定 [`strictParent`](../schema/2026-09-22-upload-strict-parent.sql) 后 init 与 complete 都要求原目录有效，禁止回退到根目录。
+- [流式直传](../../internal/usecase/upload_session_stream_test.go)使用 `streaming: true`、`fileSize: 0`、固定父目录和显式存储初始化，结束时按真实大小提交。列片校验通过且合并后 HEAD 长度相符，才将真实字节数与节点回执一起保存。
 - complete 按 `clientOperationId` 认领，节点和回执同事务提交。提交超时先查询 status，未命中、跨账号、过期或在途返回 `unknown`，不能推断未提交。命中回执后还要通过当前读权限检查。回执是提交时快照，保留七天。见[状态测试](../../internal/usecase/upload_session_status_test.go)。
 - [可见名称](../schema/2026-05-03-node-visible-name-and-storage-provider.sql)包含文件扩展名。同目录可并存 `demo.txt` 和 `demo.md`。默认重名返回 409，保留“同一目录下已存在同名节点”和可选 `NODE_NAME_CONFLICT`。自动改名只给主体追加序号，上传替换保留同名同后缀文件 ID，未命中则新建。手动移动和改名遇冲突仍返回 409。
 

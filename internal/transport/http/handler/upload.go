@@ -24,14 +24,15 @@ type initUploadRequest struct {
 	LibraryID       uint64 `json:"libraryId" binding:"required"`
 	ParentID        uint64 `json:"parentId"`
 	FileName        string `json:"fileName" binding:"required"`
-	FileSize        int64  `json:"fileSize" binding:"required,min=1"`
+	FileSize        *int64 `json:"fileSize" binding:"required,min=0"`
+	Streaming       bool   `json:"streaming"`
 	ContentType     string `json:"contentType"`
 	StorageProvider string `json:"storageProvider"`
 	StrictParent    bool   `json:"strictParent"`
 }
 
 // PartNumbers 同时限制下界 1（防空请求）和上界 200（防恶意客户端一次签 10000 个膨胀响应；
-// 前端/CLI 实际并发 4，200 足够留头）。元素值由 usecase 进一步校验 ≥1。
+// 前端/CLI 实际并发 4，200 足够留头）。元素值由 usecase 按初始化的分片范围校验。
 type signUploadPartsRequest struct {
 	UploadID    string `json:"uploadId" binding:"required"`
 	PartNumbers []int  `json:"partNumbers" binding:"required,min=1,max=200"`
@@ -44,8 +45,9 @@ type completedPartDTO struct {
 
 type completeUploadRequest struct {
 	UploadID          string             `json:"uploadId" binding:"required"`
+	FileSize          int64              `json:"fileSize" binding:"min=0"`
 	ClientOperationID string             `json:"clientOperationId" binding:"omitempty,max=128"`
-	Parts             []completedPartDTO `json:"parts"`
+	Parts             []completedPartDTO `json:"parts" binding:"max=10000"`
 	ConflictPolicy    string             `json:"conflictPolicy"`
 }
 
@@ -60,7 +62,8 @@ func (h *UploadHandler) Init(ctx *gin.Context) {
 		LibraryID:       req.LibraryID,
 		ParentID:        req.ParentID,
 		FileName:        req.FileName,
-		FileSize:        req.FileSize,
+		FileSize:        *req.FileSize,
+		Streaming:       req.Streaming,
 		ContentType:     req.ContentType,
 		StorageProvider: req.StorageProvider,
 		StrictParent:    req.StrictParent,
@@ -137,6 +140,7 @@ func (h *UploadHandler) Complete(ctx *gin.Context) {
 		Actor:             actorFromContext(ctx),
 		UploadID:          req.UploadID,
 		ClientOperationID: req.ClientOperationID,
+		FileSize:          req.FileSize,
 		Parts:             parts,
 		ConflictPolicy:    usecase.NodeNameConflictPolicy(req.ConflictPolicy),
 	})

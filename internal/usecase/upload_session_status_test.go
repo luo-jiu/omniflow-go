@@ -46,7 +46,9 @@ func newUploadStatusTest(t *testing.T, authorizer authz.Authorizer) (*UploadSess
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewUploadSessionUseCase(repository.NewUploadSessionRepository(gdb), nil, nil, nil, authorizer, nil, nil), mock
+	tx := repository.NewTransactor(gdb)
+	nodes := NewNodeUseCase(repository.NewNodeRepository(gdb), tx, nil, nil, nil)
+	return NewUploadSessionUseCase(repository.NewUploadSessionRepository(gdb), tx, nodes, nil, authorizer, nil, nil), mock
 }
 
 func expectUploadStatusRow(mock sqlmock.Sqlmock, state string, expiresAt time.Time, result string) {

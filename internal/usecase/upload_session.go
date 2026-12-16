@@ -22,13 +22,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// 直传 single 模式阈值：≤16 MiB 走单端点 PUT；> 阈值才走 multipart。
-// 选 16 MiB 是因为 S3 multipart 单 part 最小 5 MiB，16 MiB 给前端留 1 个 part 的空间又不至于让小文件多走一次 InitiateMultipart。
-const directUploadSingleThresholdBytes int64 = 16 * 1024 * 1024
-
-// 默认分片大小（multipart 模式），覆盖 cfg.Upload.ChunkSizeBytes 的下限。
-const directUploadDefaultPartSizeBytes int64 = 16 * 1024 * 1024
-
 // presigned URL 默认 1h；与会话 lease（24h）解耦。
 const presignedURLDefaultExpiry = time.Hour
 
@@ -44,6 +37,7 @@ type InitUploadSessionCommand struct {
 	StrictParent    bool
 	FileName        string
 	FileSize        int64
+	Streaming       bool
 	ContentType     string
 	StorageProvider string
 }
@@ -56,6 +50,7 @@ type InitUploadSessionResult struct {
 	Mode       string    `json:"mode"`
 	PartSize   int64     `json:"partSize"`
 	TotalParts int       `json:"totalParts"`
+	Streaming  bool      `json:"streaming,omitempty"`
 	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
@@ -151,8 +146,13 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 	if cmd.LibraryID == 0 || fileName == "" {
 		return InitUploadSessionResult{}, fmt.Errorf("%w: library id and file name are required", ErrInvalidArgument)
 	}
-	if cmd.FileSize <= 0 {
-		return InitUploadSessionResult{}, fmt.Errorf("%w: file size must be > 0", ErrInvalidArgument)
+	var chunkSize int64
+	if u.cfg != nil {
+		chunkSize = u.cfg.Upload.ChunkSizeBytes
+	}
+	plan, err := planUploadSession(cmd, chunkSize)
+	if err != nil {
+		return InitUploadSessionResult{}, err
 	}
 	if err := u.authorize(ctx, cmd.Actor, cmd.LibraryID, authz.ActionUpload); err != nil {
 		return InitUploadSessionResult{}, err
@@ -174,10 +174,8 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 	}
 
 	storageKey := fmt.Sprintf("libraries/%d/%s%s", cmd.LibraryID, uuid.NewString(), extWithDot)
-	mode, partSize, totalParts := pickUploadMode(cmd.FileSize, u.cfg.Upload.ChunkSizeBytes)
-
 	var minioUploadID string
-	if mode == domainsession.ModeMultipart {
+	if plan.mode == domainsession.ModeMultipart {
 		minioUploadID, err = store.InitiateMultipartUpload(ctx, storageKey, contentType)
 		if err != nil {
 			return InitUploadSessionResult{}, fmt.Errorf("init multipart: %w", err)
@@ -199,9 +197,9 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 		FileSize:        cmd.FileSize,
 		ContentType:     contentType,
 		StorageProvider: providerAlias,
-		Mode:            mode,
+		Mode:            plan.mode,
 		MinioUploadID:   minioUploadID,
-		PartSize:        partSize,
+		PartSize:        plan.partSize,
 		ExpiresAt:       expiresAt,
 	}
 	err = u.tx.WithinTx(ctx, func(txCtx context.Context) error {
@@ -211,8 +209,12 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 
 	if err != nil {
 		// 落库失败要回滚 MinIO multipart，避免悬挂会话。
-		if mode == domainsession.ModeMultipart {
-			_ = store.AbortMultipartUpload(context.Background(), storageKey, minioUploadID)
+		if plan.mode == domainsession.ModeMultipart {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if cleanupErr := store.AbortMultipartUpload(cleanupCtx, storageKey, minioUploadID); cleanupErr != nil {
+				slog.WarnContext(ctx, "upload_session.init.cleanup_failed", "upload_id", sessionID, "error", cleanupErr)
+			}
 		}
 		if errors.Is(err, repository.ErrNotFound) {
 			return InitUploadSessionResult{}, ErrNotFound
@@ -225,16 +227,17 @@ func (u *UploadSessionUseCase) Init(ctx context.Context, cmd InitUploadSessionCo
 		"library_id", cmd.LibraryID,
 		"file_name", fileName,
 		"file_size", cmd.FileSize,
-		"mode", mode,
-		"part_size", partSize,
+		"mode", plan.mode,
+		"part_size", plan.partSize,
 	)
 
 	return InitUploadSessionResult{
 		UploadID:   sessionID,
 		StorageKey: storageKey,
-		Mode:       mode,
-		PartSize:   partSize,
-		TotalParts: totalParts,
+		Mode:       plan.mode,
+		PartSize:   plan.partSize,
+		TotalParts: plan.totalParts,
+		Streaming:  cmd.Streaming,
 		ExpiresAt:  expiresAt,
 	}, nil
 }
@@ -270,6 +273,15 @@ func (u *UploadSessionUseCase) SignParts(ctx context.Context, cmd SignUploadPart
 		return SignUploadPartsResult{}, fmt.Errorf("%w: partNumbers must not be empty", ErrInvalidArgument)
 	}
 
+	total, err := signablePartLimit(session)
+	if err != nil {
+		return SignUploadPartsResult{}, err
+	}
+	for _, partNumber := range cmd.PartNumbers {
+		if partNumber < 1 || partNumber > total {
+			return SignUploadPartsResult{}, fmt.Errorf("%w: part number must be in 1..%d", ErrInvalidArgument, total)
+		}
+	}
 	store, err := u.registry.Get(session.StorageProvider)
 	if err != nil {
 		return SignUploadPartsResult{}, fmt.Errorf("storage provider %q: %w", session.StorageProvider, err)
@@ -283,17 +295,11 @@ func (u *UploadSessionUseCase) SignParts(ctx context.Context, cmd SignUploadPart
 
 	parts := make([]SignedUploadPart, 0, len(cmd.PartNumbers))
 	for _, partNumber := range cmd.PartNumbers {
-		if partNumber < 1 {
-			return SignUploadPartsResult{}, fmt.Errorf("%w: part number must be >= 1", ErrInvalidArgument)
-		}
 		var (
 			signedURL string
 			signErr   error
 		)
 		if session.Mode == domainsession.ModeSingle {
-			if partNumber != 1 {
-				return SignUploadPartsResult{}, fmt.Errorf("%w: single mode only supports part 1", ErrInvalidArgument)
-			}
 			signedURL, signErr = store.PresignedPutObject(ctx, session.StorageKey, expiry)
 		} else {
 			signedURL, signErr = store.PresignedUploadPart(ctx, session.StorageKey, session.MinioUploadID, partNumber, expiry)
@@ -327,8 +333,8 @@ func (u *UploadSessionUseCase) ListParts(ctx context.Context, act actor.Actor, u
 	}
 	if session.Mode == domainsession.ModeSingle {
 		// single 模式没有 multipart 分片表，返回空数组让客户端按字节进度判断。
-		_, _ = u.renewLease(ctx, session.ID)
-		return []UploadSessionPart{}, nil
+		_, err = u.renewLease(ctx, session.ID)
+		return []UploadSessionPart{}, err
 	}
 
 	store, err := u.registry.Get(session.StorageProvider)
@@ -347,7 +353,9 @@ func (u *UploadSessionUseCase) ListParts(ctx context.Context, act actor.Actor, u
 			Size:       p.Size,
 		}
 	}
-	_, _ = u.renewLease(ctx, session.ID)
+	if _, err := u.renewLease(ctx, session.ID); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -371,39 +379,9 @@ func (u *UploadSessionUseCase) Abort(ctx context.Context, act actor.Actor, uploa
 		return nil
 	}
 
-	if session.Mode == domainsession.ModeMultipart && session.MinioUploadID != "" {
-		store, storeErr := u.registry.Get(session.StorageProvider)
-		if storeErr != nil {
-			u.releaseOperationClaim(session.ID, operationID)
-			return fmt.Errorf("storage provider %q: %w", session.StorageProvider, storeErr)
-		}
-		if abortErr := store.AbortMultipartUpload(ctx, session.StorageKey, session.MinioUploadID); abortErr != nil {
-			slog.WarnContext(ctx, "upload_session.abort.minio_failed",
-				"upload_id", session.ID,
-				"error", abortErr,
-			)
-			// CompleteMultipartUpload 可能已经成功，此时 multipart upload 已不存在，但对象仍需回收。
-			if deleteErr := store.Delete(ctx, session.StorageKey); deleteErr != nil {
-				slog.WarnContext(ctx, "upload_session.abort.completed_object_delete_failed",
-					"upload_id", session.ID,
-					"error", deleteErr,
-				)
-				return fmt.Errorf("cleanup aborted upload object: %w", deleteErr)
-			}
-		}
-	} else if session.Mode == domainsession.ModeSingle && strings.TrimSpace(session.StorageKey) != "" {
-		store, storeErr := u.registry.Get(session.StorageProvider)
-		if storeErr != nil {
-			u.releaseOperationClaim(session.ID, operationID)
-			return fmt.Errorf("storage provider %q: %w", session.StorageProvider, storeErr)
-		}
-		if deleteErr := store.Delete(ctx, session.StorageKey); deleteErr != nil {
-			slog.WarnContext(ctx, "upload_session.abort.single_delete_failed",
-				"upload_id", session.ID,
-				"error", deleteErr,
-			)
-			return fmt.Errorf("delete single upload object: %w", deleteErr)
-		}
+	if err := u.cleanupPendingObjects(ctx, session); err != nil {
+		// 保留清理认领，短租约到期后 janitor 继续回收。不能让这个会话重新签名或提交。
+		return err
 	}
 
 	deleted, delErr := u.repo.DeleteClaimedPending(ctx, session.ID, operationID)
@@ -421,6 +399,24 @@ func (u *UploadSessionUseCase) Abort(ctx context.Context, act actor.Actor, uploa
 	return nil
 }
 
+// cleanupPendingObjects 由显式取消与过期回收共用。只有两个阶段均成功才能删除会话。
+func (u *UploadSessionUseCase) cleanupPendingObjects(ctx context.Context, session domainsession.UploadSession) error {
+	store, err := u.registry.Get(session.StorageProvider)
+	if err != nil {
+		return fmt.Errorf("storage provider %q: %w", session.StorageProvider, err)
+	}
+	if session.Mode == domainsession.ModeMultipart && session.MinioUploadID != "" {
+		if err := store.AbortMultipartUpload(ctx, session.StorageKey, session.MinioUploadID); err != nil {
+			return fmt.Errorf("cleanup multipart upload: %w", err)
+		}
+	}
+	// multipart 已合并但节点事务失败时，分片会话消失，最终对象仍需回收。
+	if err := store.Delete(ctx, session.StorageKey); err != nil {
+		return fmt.Errorf("cleanup upload object: %w", err)
+	}
+	return nil
+}
+
 func (u *UploadSessionUseCase) claimAbort(
 	ctx context.Context,
 	act actor.Actor,
@@ -430,7 +426,8 @@ func (u *UploadSessionUseCase) claimAbort(
 	if id == "" {
 		return domainsession.UploadSession{}, "", false, fmt.Errorf("%w: uploadId is required", ErrInvalidArgument)
 	}
-	operationID := "internal:abort:" + id
+	// 每次回收独立认领，不能与客户端使用 uploadId 构造的完成操作碰撞。
+	operationID := "internal:abort:" + uuid.NewString()
 	var (
 		claimed   domainsession.UploadSession
 		committed bool
@@ -601,7 +598,7 @@ func (u *UploadSessionUseCase) sweepExpired() {
 			}
 			continue
 		case domainsession.StatusPending:
-			operationID := "internal:janitor:" + s.ID
+			operationID := "internal:janitor:" + uuid.NewString()
 			claimed, claimErr := u.repo.ClaimExpiredForCleanup(
 				ctx,
 				s.ID,
@@ -617,22 +614,9 @@ func (u *UploadSessionUseCase) sweepExpired() {
 			if !claimed {
 				continue
 			}
-			store, storeErr := u.registry.Get(s.StorageProvider)
-			if storeErr != nil {
-				slog.WarnContext(ctx, "upload_session.sweep.provider_not_found",
-					"upload_id", s.ID, "provider", s.StorageProvider, "error", storeErr)
-				continue
-			}
-			if s.Mode == domainsession.ModeMultipart && s.MinioUploadID != "" {
-				if abortErr := store.AbortMultipartUpload(ctx, s.StorageKey, s.MinioUploadID); abortErr != nil {
-					slog.WarnContext(ctx, "upload_session.sweep.abort_failed",
-						"upload_id", s.ID, "error", abortErr)
-				}
-			}
-			// multipart 可能已完成但 DB 提交尚未发生；Delete 同时覆盖这种孤儿对象和 single 对象。
-			if deleteErr := store.Delete(ctx, s.StorageKey); deleteErr != nil {
-				slog.WarnContext(ctx, "upload_session.sweep.delete_object_failed",
-					"upload_id", s.ID, "error", deleteErr)
+			if cleanupErr := u.cleanupPendingObjects(ctx, s); cleanupErr != nil {
+				slog.WarnContext(ctx, "upload_session.sweep.cleanup_failed",
+					"upload_id", s.ID, "error", cleanupErr)
 				continue
 			}
 			if _, delErr := u.repo.DeleteClaimedPending(ctx, s.ID, operationID); delErr != nil {
@@ -658,18 +642,4 @@ func resolveDirectUploadContentType(declared, extWithDot string) string {
 		contentType = defaultUploadContentType
 	}
 	return contentType
-}
-
-// pickUploadMode 决定单/多分片模式与分片大小、总分片数。
-// single：≤ 阈值，1 part；multipart：partSize 取 cfg.ChunkSize 与默认 partSize 的较大值，向上取整算 totalParts。
-func pickUploadMode(fileSize, cfgChunkSize int64) (mode string, partSize int64, totalParts int) {
-	if fileSize <= directUploadSingleThresholdBytes {
-		return domainsession.ModeSingle, fileSize, 1
-	}
-	partSize = cfgChunkSize
-	if partSize < directUploadDefaultPartSizeBytes {
-		partSize = directUploadDefaultPartSizeBytes
-	}
-	totalParts = int((fileSize + partSize - 1) / partSize)
-	return domainsession.ModeMultipart, partSize, totalParts
 }

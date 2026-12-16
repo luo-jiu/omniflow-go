@@ -208,6 +208,7 @@ func (r *UploadSessionRepository) MarkCommitted(
 	id string,
 	operationID string,
 	nodeID uint64,
+	fileSize int64,
 	completionResult string,
 	completedAt time.Time,
 	expiresAt time.Time,
@@ -221,6 +222,7 @@ func (r *UploadSessionRepository) MarkCommitted(
 		).
 		Updates(map[string]any{
 			"status":            domain.StatusCommitted,
+			"file_size":         fileSize,
 			"completed_node_id": int64(nodeID),
 			"completion_result": datatypes.JSON([]byte(completionResult)),
 			"completed_at":      completedAt,

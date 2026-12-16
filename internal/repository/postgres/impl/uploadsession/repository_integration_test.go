@@ -73,6 +73,7 @@ func TestCompletionReceiptRoundTrip(t *testing.T) {
 		uploadID,
 		operationID,
 		42,
+		4,
 		`{"id":42,"name":"file.txt","type":"file","libraryId":2}`,
 		now,
 		now.Add(7*24*time.Hour),
