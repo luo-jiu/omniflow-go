@@ -11,6 +11,7 @@ type NodePathItem = nodepg.NodePathItem
 type DeleteNodeTreeResult = nodepg.DeleteNodeTreeResult
 type CreateNodeInput = nodepg.CreateNodeInput
 type MoveNodeInput = nodepg.MoveNodeInput
+type SortChildrenInput = nodepg.SortChildrenInput
 type SearchNodesInput = nodepg.SearchNodesInput
 type ReplaceFileStorageInput = nodepg.ReplaceFileStorageInput
 

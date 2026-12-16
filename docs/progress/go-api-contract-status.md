@@ -15,7 +15,7 @@ GOCACHE=/tmp/go-build go test -count=1 -v -run '^TestAPI(RouteInventory|Anonymou
 - 保持方法、路径、参数名与大小写、默认值、分页、排序和权限语义。普通 JSON 响应保留 `code/message/data/request_id`。正文与缩略图成功时传输字节。
 - 未登录保留 HTTP 401、`A00200`、`data:null` 和请求 ID。权限不足、资源缺失、版本冲突和锁定分别按各接口的 403、404、409、423 约定处理。新增可选 `reason` 时兼容旧客户端和原始诊断。见[国际化错误契约](../architecture/internationalization.md#2-api-错误与新旧客户端)。
 - 写入预演与执行共用校验，预演不提交业务写入或外部副作用。具体支持范围见[预演契约](cli-dry-run-master-plan.md)。遇到提交结果不明，先按操作 ID 或原节点核对，避免重复提交。
-- `PATCH /api/v1/nodes` 仍然[只返回兼容成功](../../internal/transport/http/handler/node_mutation.go)，不能用它确认排序已改变。移动和排序使用 `PATCH /api/v1/nodes/move/batch`。
+- `PATCH /api/v1/nodes` 仍然[只返回兼容成功](../../internal/transport/http/handler/node_mutation.go)，不能用它确认排序已改变。移动和手动插队使用 `PATCH /api/v1/nodes/move/batch`。按名称或时间排序见[目录排序](#目录排序)。
 
 ## 3. 当前覆盖范围
 
@@ -31,6 +31,13 @@ GOCACHE=/tmp/go-build go test -count=1 -v -run '^TestAPI(RouteInventory|Anonymou
 | 对象整理 | [单库概览](../architecture/resource-monitor-console.md#35-单库概览)按内容读权限查询。[导出孤立对象](../architecture/resource-monitor-console.md#36-导出一个未关联对象)、[挂载](../architecture/resource-monitor-console.md#37-挂载未关联对象)和[清理](../architecture/resource-monitor-console.md#38-清理已挂载的核对目录)分别处理本地文件、数据库引用与指定存储上的原件。 |
 
 ## 4. Go 扩展能力
+
+### 目录排序
+
+- `PATCH /api/v1/nodes/:nodeId/children/sort` 要求资料库写权限。路径填父目录 ID，支持根目录。请求体必填 `libraryId`、`by`（`name`、`createdAt`、`updatedAt`）及 `direction`（`asc`、`desc`）。原漫画排序接口不变。
+- 省略 `nodeIds` 时排列事务中读到的全部直接子项。指定时按目录当前顺序传至少两个互异的正整数 ID。显式 `null`、空数组、单项或非法字段返回 400。节点缺失、跨父级、顺序改变或选区内插入其他节点返回 409。选区外增删不妨碍排序。父目录不存在或不属于指定库返回 404。
+- 文件和文件夹一起排序。名称含扩展名，忽略大小写，连续数字按数值比较。键相同时保留原顺序。只改 `sort_order`，不保存规则，后续上传仍追加。历史排序号重复且间距不足时允许调整相邻排序号，范围外节点的显示位置不变。仓库提供的迁移保留文件时间，自定义或旧库的无条件 `updated_at` 触发器可能改变这一行为。
+- `data` 返回 `libraryId`、`parentId`、参与排序的 `sortedCount` 和显示位置改变的 `changedCount`。预演传 `?dryRun=true`，返回相同结构和 `X-Omniflow-Dry-Run: true`，事务回滚。结果不明时先用 [`of fs ls` 核对](../architecture/cli-minimal-quickstart.md#目录与选区排序)再决定是否重试。见[事务与拒绝测试](../../internal/transport/http/handler/node_children_sort_test.go)和[排序及隔离库测试](../../internal/repository/postgres/impl/node/node_children_sort_test.go)。
 
 ### 文件访问与原地保存
 

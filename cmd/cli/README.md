@@ -14,6 +14,8 @@
 
 `of fs mv --library-id 3 --node-id <id> --target-library-id 4 --new-parent-path /测试 --dry-run --json` 预演跨库移动并返回全部迁出节点 ID。见[跨仓库移动](../../docs/architecture/node-cross-library-move.md)。
 
+`of fs sort --library-id 3 --parent-id 9 --by name --node-ids 13,10,12 --dry-run --json` 预演连续选区的一次性排序。省略 `--node-ids` 时对目录全部直接子项排序。CLI 通过 `PATCH /api/v1/nodes/:nodeId/children/sort` 调用与目录树相同的写入和预演逻辑。参见[选区与结果核对](../../docs/architecture/cli-minimal-quickstart.md#目录与选区排序)。
+
 `fs path resolve`、`fs mv`、`fs rm` 按文件显示名或历史存储名称逐段匹配。输入同时命中多个节点时返回歧义错误，调用方可以用 `fs ls` 核对后改用节点 ID。
 
 `of fs rename-batch --library-id 3 --operation-id <uuid> --file proposal.json --dry-run --json` 对明确旧值快照批量改名；文件为 items 数组。提交不明时使用 `of fs rename-status --library-id 3 --operation-id <uuid> --json` 查询持久回执，不能把 not_found 当作无在途操作。详见 [条件批量改名](../../docs/architecture/node-conditional-rename.md)。

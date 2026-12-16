@@ -34,6 +34,7 @@ var previewInputs = map[string]string{
 	"fs rename":                          "--node-id 9 --name fixture",
 	"fs rename-batch":                    "--library-id 42 --file items.json --operation-id 89938161-8921-4012-a699-1af7d7fdec49",
 	"fs rm":                              "--library-id 42 --node-id 9",
+	"fs sort":                            "--library-id 42 --parent-id 9 --by name --node-ids 11,10",
 	"fs tags-update":                     "--library-id 42 --node-id 9 --add-tag-ids 11",
 	"fs write":                           "--library-id 42 --node-id 9 --file body.txt",
 	"resource-monitor sample":            "--library-id 42",

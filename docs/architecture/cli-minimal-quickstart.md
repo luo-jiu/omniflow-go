@@ -114,6 +114,7 @@ of fs rename --node-id <id> --name <new_name> --ext png --dry-run
 ./bin/of fs mv --library-id <id> (--node-id <id>|--node-path </a/b>) [--target-library-id <id>] (--new-parent-id <id>|--new-parent-path </a/b>) [--before-node-id <id>] [--name <new_name>]
 ./bin/of fs rm --library-id <id> (--node-id <id>|--path </a/b>)
 ./bin/of fs ls --library-id <id> --node-id <id>
+./bin/of fs sort --library-id <id> (--parent-id <id>|--parent-path </a/b>) --by <name|createdAt|updatedAt> [--direction asc|desc] [--node-ids <list>] [--dry-run] [--json]
 ./bin/of fs search --library-id <id> --keyword <kw> --limit 20
 ./bin/of help fs archive batch-set-built-in-type --examples
 ./bin/of fs archive batch-set-built-in-type --node-id <id> [--dry-run] [--json]
@@ -174,6 +175,23 @@ CLI 会把登录会话写到：
 - `OMNIFLOW_BASE_URL`
 - `OMNIFLOW_USERNAME`
 - `OMNIFLOW_TOKEN`
+
+## 目录与选区排序
+
+`fs sort` 只排列当前目录的一层，之后新增的文件和文件夹仍追加到末尾。先用 `fs ls` 核对顺序。假设目录 9 中依次有 8、13、10、12、15 五项，下面的预演只按名称排列中间三项，首尾两项保持原位。
+
+```bash
+of fs ls --library-id 3 --node-id 9 --json
+of fs sort --library-id 3 --parent-id 9 --by name --node-ids 13,10,12 --dry-run --json
+```
+
+`--node-ids` 需按当前目录顺序列出至少两个同级连续项的 ID。省略这个参数会排列全部直接子项。可按名称 `name`、创建时间 `createdAt` 或修改时间 `updatedAt` 排列，默认升序 `asc`。例如按创建时间从新到旧排列整个目录，可以用库内路径指定目录。
+
+```bash
+of fs sort --library-id 3 --parent-path '/测试/图片' --by createdAt --direction desc --dry-run --json
+```
+
+结果包含 `libraryId`、`parentId`、参与排序的项数 `sortedCount` 与位置改变的项数 `changedCount`。确认后去掉 `--dry-run` 执行，再用 `fs ls` 核对顺序。收到 HTTP 409 时，先重新列出目录并选择连续项。请求结果不明时也请先核对当前顺序，避免直接重试。
 
 ## 读取与保存库内文本
 

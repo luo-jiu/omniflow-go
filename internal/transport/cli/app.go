@@ -541,6 +541,27 @@ func (a *App) buildCommandTree() *command {
 		},
 		Run: a.runFSList,
 	}
+	fs.Children["sort"] = &command{
+		Name:    "sort",
+		Summary: "help.fs.sort.summary",
+		Usage:   "of fs sort --library-id <id> (--parent-id <id>|--parent-path </a/b>) --by <name|createdAt|updatedAt> [--direction asc|desc] [--node-ids <list>] [--base-url <url>] [--dry-run] [--json]",
+		Flags: []commandFlag{
+			{"--library-id <id>", "help.flag.requiredLibraryID"},
+			{"--parent-id <id>", "help.flag.parentFolderID"},
+			{"--parent-path <path>", "help.flag.parentPath"},
+			{"--by <field>", "help.flag.sortBy"},
+			{"--direction <order>", "help.flag.sortDirection"},
+			{"--node-ids <list>", "help.flag.sortNodeIDs"},
+			{"--base-url <url>", "help.flag.baseURL"},
+			{"--dry-run", "help.flag.dryRun"},
+			{"--json", "help.flag.json"},
+		},
+		Examples: []string{
+			"of fs sort --library-id 3 --parent-id 9 --by name --node-ids 13,10,12 --dry-run --json",
+			"of fs sort --library-id 3 --parent-path /photos --by createdAt --direction desc --dry-run",
+		},
+		Run: a.runFSSort,
+	}
 	fs.Children["search"] = &command{
 		Name:    "search",
 		Summary: "help.fs.search.summary",
