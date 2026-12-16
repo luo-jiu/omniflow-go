@@ -136,6 +136,7 @@ of fs rename --node-id <id> --name <new_name> --ext png --dry-run
 ./bin/of browser-bookmark move --id <id> [--parent-id <id>] [--before-id <id>|--after-id <id>] [--dry-run] [--json]
 ./bin/of browser-bookmark rm --id <id> [--dry-run] [--json]
 ./bin/of upload file --library-id <id> --file <path> [--parent-id <id>] [--storage-provider <id>] [--conflict-policy <error|auto_rename|replace>] [--content-type <type>] [--json]
+./bin/of upload file --library-id <id> --parent-id <id> --storage-provider <alias> --stdin --name <fileName> [--json]
 ./bin/of storage migrate --library-id <id> (--node-id <id>|--node-ids <id,id,...>) --target-provider <alias> [--dry-run] [--json]
 ./bin/of storage distribution --library-id <id> --node-id <id> [--group-by provider|bucket] [--json]
 ./bin/of storage migration ls [--library-id <id>] [--status running,pending] [--limit <n>] [--json]
@@ -144,6 +145,8 @@ of fs rename --node-id <id> --name <new_name> --ext png --dry-run
 ./bin/of resource-monitor overview --library-id <id> [--json]
 ./bin/of resource-monitor sample [--library-id <id>] [--dry-run] [--json]
 ```
+
+`--stdin` 从标准输入按片读取，需明确指定目录和存储。正常 EOF 时提交，空流或读取异常时取消。CLI 无法仅从管道 EOF 判断上游程序是否成功退出。
 
 上传 complete 遇到网络错误、限流或服务端 `5xx` 时，CLI 会先用本次稳定 operation ID 查询服务端完成状态。若仍无法确认，CLI 会输出 operation ID 并保留上传会话，不会自动 abort 或再次上传。
 

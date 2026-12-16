@@ -38,7 +38,7 @@ func (p *uploadProgressPrinter) add(n int64) {
 		return
 	}
 	p.uploaded += n
-	if p.uploaded > p.totalBytes {
+	if p.totalBytes > 0 && p.uploaded > p.totalBytes {
 		p.uploaded = p.totalBytes
 	}
 	if time.Since(p.lastRender) < 80*time.Millisecond {
@@ -55,7 +55,7 @@ func (p *uploadProgressPrinter) finish(success bool) {
 		return
 	}
 	p.finished = true
-	if success {
+	if success && p.totalBytes > 0 {
 		p.uploaded = p.totalBytes
 	}
 	p.render(true)
@@ -65,6 +65,10 @@ func (p *uploadProgressPrinter) finish(success bool) {
 // render 输出形如 "uploading: [#####     ] 50.2% 50.2/100.0 MiB 12.3 MiB/s"。
 // 调用方持锁。
 func (p *uploadProgressPrinter) render(_ bool) {
+	if p.totalBytes == 0 {
+		fmt.Fprint(p.out, "\r", p.locale.text("output.upload.streamProgress", messageArgs{"uploaded": humanizeBytes(p.uploaded)}))
+		return
+	}
 	const barWidth = 20
 	pct := 0.0
 	if p.totalBytes > 0 {

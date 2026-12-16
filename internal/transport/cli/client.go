@@ -279,6 +279,8 @@ type BrowserFileMappingUpsertRequest struct {
 type UploadInitRequest struct {
 	LibraryID       uint64 `json:"libraryId"`
 	ParentID        uint64 `json:"parentId,omitempty"`
+	StrictParent    bool   `json:"strictParent,omitempty"`
+	Streaming       bool   `json:"streaming,omitempty"`
 	FileName        string `json:"fileName"`
 	FileSize        int64  `json:"fileSize"`
 	ContentType     string `json:"contentType,omitempty"`
@@ -287,6 +289,7 @@ type UploadInitRequest struct {
 
 type UploadInitResult struct {
 	UploadID   string    `json:"uploadId"`
+	Streaming  bool      `json:"streaming,omitempty"`
 	StorageKey string    `json:"storageKey"`
 	Mode       string    `json:"mode"`
 	PartSize   int64     `json:"partSize"`
@@ -323,6 +326,7 @@ type UploadCompletedPart struct {
 
 type UploadCompleteRequest struct {
 	UploadID          string                `json:"uploadId"`
+	FileSize          int64                 `json:"fileSize,omitempty"`
 	ClientOperationID string                `json:"clientOperationId,omitempty"`
 	Parts             []UploadCompletedPart `json:"parts"`
 	ConflictPolicy    string                `json:"conflictPolicy,omitempty"`
@@ -959,47 +963,6 @@ func (c *Client) UploadAbort(ctx context.Context, uploadID string) error {
 		true,
 		nil,
 	)
-}
-
-// PresignedPut 直传单个 part 到外部 presigned URL（MinIO/S3）。
-// 不走 doJSON：presigned URL 是裸 PUT 二进制，response 在 header 里返回 ETag，body 通常是 XML（错误时）。
-// 用独立 http.Client（无 20s 超时），允许大文件长耗时上传。
-func (c *Client) PresignedPut(
-	ctx context.Context,
-	presignedURL string,
-	body io.Reader,
-	contentLength int64,
-	contentType string,
-) (string, error) {
-	ctx, release := c.sessionContext(ctx)
-	defer release()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, presignedURL, body)
-	if err != nil {
-		return "", fmt.Errorf("build presigned put request: %w", err)
-	}
-	req.ContentLength = contentLength
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-
-	httpClient := &http.Client{}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("presigned put: %w", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= http.StatusBadRequest {
-		return "", fmt.Errorf("presigned put failed: http %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
-	}
-
-	etag := strings.TrimSpace(resp.Header.Get("ETag"))
-	if etag == "" {
-		etag = strings.TrimSpace(resp.Header.Get("Etag"))
-	}
-	etag = strings.Trim(etag, "\"")
-	return etag, nil
 }
 
 func (c *Client) MigrationEnqueue(

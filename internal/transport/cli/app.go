@@ -972,10 +972,12 @@ func (a *App) buildCommandTree() *command {
 	upload.Children["file"] = &command{
 		Name:    "file",
 		Summary: "help.upload.file.summary",
-		Usage:   "of upload file --library-id <id> --file <path> [--parent-id <id>] [--storage-provider <id>] [--conflict-policy <error|auto_rename|replace>] [--content-type <type>] [--base-url <url>] [--json]",
+		Usage:   "of upload file --library-id <id> (--file <path> | --stdin --name <name>) [--parent-id <id>] [--storage-provider <id>] [--conflict-policy <error|auto_rename|replace>] [--content-type <type>] [--base-url <url>] [--json]",
 		Flags: []commandFlag{
 			{"--library-id <id>", "help.flag.requiredLibraryID"},
 			{"--file <path>", "help.flag.uploadFile"},
+			{"--stdin", "help.flag.uploadStdin"},
+			{"--name <name>", "help.flag.uploadName"},
 			{"--parent-id <id>", "help.flag.parentNodeID"},
 			{"--storage-provider <id>", "help.flag.storageProviderID"},
 			{"--conflict-policy <p>", "help.flag.uploadConflictPolicy"},
@@ -987,6 +989,7 @@ func (a *App) buildCommandTree() *command {
 			"of upload file --library-id 1 --file ./big.bin",
 			"of upload file --library-id 1 --parent-id 100 --file ./report.pdf --conflict-policy auto_rename",
 			"of upload file --library-id 1 --file ./video.mp4 --json",
+			"of upload file --library-id 3 --parent-id 100 --storage-provider local --stdin --name video.mp4 --json",
 		},
 		Run: a.runUploadFile,
 	}

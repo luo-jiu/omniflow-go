@@ -79,7 +79,10 @@ abort    ──→ 原子认领 cleanup，回收对象后删行
 ## 4. 客户端覆盖
 
 - 桌面端本地文件与浏览器入库共用直传会话。客户端决定数据来源、传输并发和缓冲预算，服务端接收相同的分片清单。详见[前端直传](../../../omniflow-app/docs/upload-direct-architecture.md)。
-- **CLI**：`of upload file --library-id N --file PATH [--parent-id N] [--storage-provider X] [--conflict-policy P]`。命令在 `internal/transport/cli/command_upload.go`，client 方法在 `internal/transport/cli/client.go::Upload*`。捕 SIGINT 触发 `UploadAbort`。
+- CLI 命令为 `of upload file --library-id N --file PATH [--parent-id N] [--storage-provider X] [--conflict-policy P]`。[分片执行器](../../internal/transport/cli/command_upload_parts.go)复用同一文件句柄，按片读取，每批最多四路并发。整批签名核对通过后才发起 PUT。预签名地址仅允许 HTTP(S)，拒绝带用户信息或片段的地址，不跟随重定向。错误输出不回显地址与存储响应体。
+- CLI [标准输入](../../internal/transport/cli/command_upload_stream.go) 使用 `of upload file --library-id N --parent-id D --storage-provider X --stdin --name NAME`。串行上传，每次只缓存一个分片，客户端接受的片长上限为 256 MiB。标准输入只提供字节和 EOF，外部管道生产者的退出码无法从 EOF 得知。
+- CLI [单片 PUT](../../internal/transport/cli/client_presigned_put.go) 从建立连接开始计时，每次读取到新请求数据后重置 60 秒空闲时限，最后一次读取后等待存储确认也适用此时限。持续上传不限总耗时。成功响应需读完整片，确认响应体完整且不超过 8 KiB，并取得 ETag。空闲超时、提前应答或回执截断等传输失败，以及 408、429 和 5xx，仅重签并重传失败的片，最多重试两次。主动取消不重试。
+- 提交前发现文件大小或修改时间变化时取消。SIGINT 和 SIGTERM 在上传阶段先停止并等待在途 PUT 退出，再尝试 abort。提交请求已经发出时，取消或成功响应缺失节点 ID 都走状态核对，结果不明确时保留会话。
 
 ## 5. Janitor
 
@@ -112,8 +115,8 @@ abort    ──→ 原子认领 cleanup，回收对象后删行
 
 ## 9. 状态核对回归
 
-[流式会话测试](../../internal/usecase/upload_session_stream_test.go)覆盖签名边界、权限撤回、列片校验、最终尺寸、事务和幂等重放。
+[流式会话测试](../../internal/usecase/upload_session_stream_test.go)覆盖签名边界、权限撤回、列片校验、最终尺寸、事务和幂等重放。[标准输入测试](../../internal/transport/cli/command_upload_stream_test.go)验证整片、末片、空输入、错误中止和返回值。
 
-[分片与清理测试](../../internal/usecase/upload_session_parts_test.go)使用尺寸计算、假存储及 SQL mock 验证分片边界、签名范围、提交清单和失败后清理。大文件样例只校验布局，未进行同等体积的真实传输。
+[分片与清理测试](../../internal/usecase/upload_session_parts_test.go)使用尺寸计算、假存储及 SQL mock 验证分片边界、签名范围、提交清单和失败后清理。[CLI 传输测试](../../internal/transport/cli/command_upload_parts_test.go)用本地 HTTP 样例验证末片长度、单片重签、缺失签名、预签名脱敏和提交核对。[单片 PUT 测试](../../internal/transport/cli/client_presigned_put_test.go)使用隔离时钟和本地 HTTP 样例验证慢速上传、空闲超时、主动取消、提前应答、异常回执和签名地址校验。大文件样例只校验布局，未进行同等体积的真实传输。
 
 `upload_session_status_test.go` 使用 sqlmock 验证同一 operation 先 pending/unknown 后 committed、未命中/过期/非完成状态保持 unknown、查询限定 actor，以及命中回执后的当前资料库 read 权限。权限撤销返回现有 403 语义，未命中不查询或披露其他 operation 的库归属。测试不读写真实资料库，不新增 schema 或 endpoint。

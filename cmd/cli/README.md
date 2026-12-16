@@ -74,9 +74,11 @@
   - 路径工具：`path resolve`
 - 浏览器书签命令支持结构化导入：`browser-bookmark import --file <path> [--dry-run] [--json]`
 - 上传命令直传 MinIO：`of upload file --library-id <id> --file <path> [--parent-id <id>] [--storage-provider <id>] [--conflict-policy <error|auto_rename|replace>]`
+  - 标准输入使用 `of upload file --library-id <id> --parent-id <id> --storage-provider <id> --stdin --name <fileName>`，此时省略 `--file`。按片串行上传，最多缓存一片，片长上限 256 MiB。正常 EOF 触发提交，空流或读取错误会取消上传。管道的 EOF 无法区分上游进程的退出码。
   - 走与前端相同的 7 端点流程（`/api/v1/upload/{init,parts/sign,complete,...}`）。
   - complete 使用稳定 operation ID；网络错误或 `5xx` 后先查询 `/api/v1/upload/complete/status`，仍不明确时保留 session 并报告 operation ID，不自动 abort。
-  - SIGINT/SIGTERM 时自动调 `DELETE /api/v1/upload/:uploadId` 收尾 MinIO + session。
+  - 按服务端返回的片长和片数上传。每片 PUT 连续 60 秒无上传进展或未等到存储确认即超时，有持续进展时不限总耗时。遇到超时、其他传输错误、408、429 或 5xx 时，仅对失败的 PUT 重新签名并重传，最多重试两次。提交前发现文件大小或修改时间变化会取消上传。
+  - SIGINT/SIGTERM 在传输阶段会取消在途分片并等待收尾，再尝试 `DELETE /api/v1/upload/:uploadId`。进入 complete 后若无法确认结果则先核对状态，不并发取消。
   - 详见 `docs/architecture/upload-direct-design.md`。
 - 存储迁移命令把节点子树下的 `storage_objects` 物理对象搬到目标 provider，节点元数据保持不变：
   - `of storage recover-image --library-id <id> --output-dir <dir> [--provider <alias>] [--dry-run] [--json]` 从未关联节点的存储对象导出一张最多 8 MiB 的图片。`recover-file` 用相同参数导出一个小文件，使用 `.bin` 后缀。导出使用资料库访问授权，写入新文件，保留同名文件。`--json` 返回本机路径、存储对象 ID、字节数与 dry-run 状态。

@@ -137,30 +137,3 @@ func TestUploadCompletionOutcomeUncertain(t *testing.T) {
 		})
 	}
 }
-
-func TestBoundedReader(t *testing.T) {
-	t.Parallel()
-
-	src := strings.NewReader("hello world")
-	br := &boundedReader{r: src, remaining: 5}
-
-	buf := make([]byte, 100)
-	n, err := br.Read(buf)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if n != 5 {
-		t.Fatalf("expected to read 5 bytes, got %d", n)
-	}
-	if string(buf[:n]) != "hello" {
-		t.Fatalf("expected hello, got %q", string(buf[:n]))
-	}
-
-	n, err = br.Read(buf)
-	if n != 0 {
-		t.Fatalf("expected 0 bytes after limit, got %d", n)
-	}
-	if err == nil {
-		t.Fatalf("expected EOF, got nil")
-	}
-}
