@@ -19,10 +19,7 @@ func (a *App) runResourceMonitorSample(args []string) error {
 	fs.Int64Var(&libraryID, "library-id", 0, "optional library scope")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID < 0 {
@@ -68,10 +65,7 @@ func (a *App) runResourceMonitorOverview(args []string) error {
 	baseURL := fs.String("base-url", "", "API base URL")
 	libraryID := fs.Int64("library-id", 0, "required library ID")
 	jsonOut := fs.Bool("json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if *libraryID <= 0 {

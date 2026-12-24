@@ -26,10 +26,7 @@ func (a *App) runFSRead(args []string) error {
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id")
 	fs.Uint64Var(&nodeID, "node-id", 0, "file node id")
 	fs.BoolVar(&jsonOut, "json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {

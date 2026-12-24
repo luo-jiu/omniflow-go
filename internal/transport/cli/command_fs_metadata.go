@@ -41,10 +41,7 @@ func (a *App) runFSBrowse(args []string) error {
 	fs.IntVar(&req.Limit, "limit", 50, "page size, 1..100")
 	fs.BoolVar(&req.IncludeCovers, "include-covers", false, "include up to three cover image node ids for media directories")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if req.LibraryID == 0 {

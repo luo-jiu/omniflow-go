@@ -73,10 +73,7 @@ func (a *App) runRenameBatchCommand(args []string, write bool) error {
 		fs.StringVar(&filePath, "file", "", "JSON file containing the items array (required)")
 		fs.BoolVar(&dryRun, "dry-run", false, "validate without committing")
 	}
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if req.LibraryID == 0 || req.OperationID == "" || (write && filePath == "") {

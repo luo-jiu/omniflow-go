@@ -146,6 +146,13 @@ func ensureSession(session Session) error {
 	return nil
 }
 
+func parseCommandFlags(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return ensureNoExtraArgs(fs)
+}
+
 func ensureNoExtraArgs(fs *flag.FlagSet) error {
 	if fs == nil {
 		return nil

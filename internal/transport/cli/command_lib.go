@@ -10,10 +10,7 @@ func (a *App) runLibraryRead(action string, args []string) error {
 	baseURL := fs.String("base-url", "", "API base URL")
 	libraryID := fs.Uint64("library-id", 0, "required library ID")
 	jsonOut := fs.Bool("json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if *libraryID == 0 {
@@ -59,10 +56,7 @@ func (a *App) runLibraryList(args []string) error {
 	fs.Uint64Var(&lastID, "last-id", 0, "scroll cursor id")
 	fs.IntVar(&size, "size", 10, "page size")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 

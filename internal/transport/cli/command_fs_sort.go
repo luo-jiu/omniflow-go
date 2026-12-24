@@ -87,10 +87,7 @@ func (a *App) runFSSort(args []string) error {
 	})
 	fs.BoolVar(&dryRun, "dry-run", false, "preview without saving")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if req.LibraryID == 0 || req.LibraryID > math.MaxInt64 || parentID > math.MaxInt64 ||

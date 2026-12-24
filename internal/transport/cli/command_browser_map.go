@@ -15,10 +15,7 @@ func (a *App) runBrowserMapList(args []string) error {
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -56,10 +53,7 @@ func (a *App) runBrowserMapResolve(args []string) error {
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.StringVar(&fileExt, "ext", "", "file extension without leading dot (required)")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -100,10 +94,7 @@ func (a *App) runBrowserMapCreate(args []string) error {
 	fs.StringVar(&siteURL, "url", "", "site url (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -163,10 +154,7 @@ func (a *App) runBrowserMapUpdate(args []string) error {
 	fs.StringVar(&siteURL, "url", "", "site url (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -225,10 +213,7 @@ func (a *App) runBrowserMapDelete(args []string) error {
 	fs.Uint64Var(&mappingID, "id", 0, "mapping id (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 

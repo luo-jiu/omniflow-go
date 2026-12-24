@@ -13,10 +13,7 @@ func (a *App) runHealth(args []string) error {
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url, e.g. http://127.0.0.1:8850")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 

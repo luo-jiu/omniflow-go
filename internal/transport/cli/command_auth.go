@@ -24,10 +24,7 @@ func (a *App) runAuthLogin(args []string) error {
 	fs.StringVar(&password, "password", "", "login password")
 	fs.BoolVar(&passwordStdin, "password-stdin", false, "read the password from the first line of standard input")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -92,10 +89,7 @@ func (a *App) runAuthStatus(args []string) error {
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -140,10 +134,7 @@ func (a *App) runAuthWhoAmI(args []string) error {
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -174,10 +165,7 @@ func (a *App) runAuthLogout(args []string) error {
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 

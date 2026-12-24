@@ -77,10 +77,7 @@ func (a *App) runNodeTags(args []string, write bool) error {
 	} else {
 		fs.StringVar(&usage, "usage", "", "content or file_label")
 	}
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {

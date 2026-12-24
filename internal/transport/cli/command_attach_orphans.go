@@ -23,10 +23,7 @@ func (a *App) runAttachOrphans(args []string) error {
 	baseURL := fs.String("base-url", "", "API base URL")
 	dryRun := fs.Bool("dry-run", false, "preview")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if *libraryID == 0 {

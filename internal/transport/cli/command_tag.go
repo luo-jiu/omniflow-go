@@ -129,10 +129,7 @@ func (a *App) runTag(args []string, action string) error {
 			fs.IntVar(&sortOrder, "sort-order", 0, "display order")
 		}
 	}
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {

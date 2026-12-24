@@ -55,10 +55,7 @@ func (a *App) runFSCopy(args []string) error {
 	fs.BoolVar(&req.Recursive, "recursive", false, "explicitly copy directory contents")
 	fs.BoolVar(&dryRun, "dry-run", false, "validate without committing or writing objects")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if req.OperationID != "" && !canonicalCopyID(req.OperationID) {
@@ -154,10 +151,7 @@ func (a *App) runFSCopyTasks(args []string) error {
 	fs.StringVar(&base, "base-url", "", "API base URL")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
 	fs.BoolVar(&visibleOnly, "visible-only", false, "list slow or failed tasks")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if op != "" && (!canonicalCopyID(op) || visibleOnly) {

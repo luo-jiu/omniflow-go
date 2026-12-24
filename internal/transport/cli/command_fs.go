@@ -35,10 +35,7 @@ func (a *App) runFSMkdir(args []string) error {
 	fs.StringVar(&conflictPolicy, "conflict-policy", "", "name conflict strategy: error or auto_rename")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -126,10 +123,7 @@ func (a *App) runFSRename(args []string) error {
 	})
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if nodeID == 0 {
@@ -195,10 +189,7 @@ func (a *App) runFSConfigure(args []string) error {
 	fs.StringVar(&viewMeta, "view-meta", "", "view metadata JSON")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if nodeID == 0 {
@@ -304,10 +295,7 @@ func (a *App) runFSMove(args []string) error {
 	fs.StringVar(&name, "name", "", "optional rename while moving")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -430,10 +418,7 @@ func (a *App) runFSRemove(args []string) error {
 	fs.StringVar(&pathValue, "path", "", "target node path from root, e.g. /docs/a.txt")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -502,10 +487,7 @@ func (a *App) runFSRecycleList(args []string) error {
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -570,10 +552,7 @@ func (a *App) runFSRecycleClear(args []string) error {
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -629,10 +608,7 @@ func (a *App) runFSRecycleRestore(args []string) error {
 	fs.Uint64Var(&nodeID, "node-id", 0, "target node id in recycle bin (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -692,10 +668,7 @@ func (a *App) runFSRecycleHardDelete(args []string) error {
 	fs.Uint64Var(&nodeID, "node-id", 0, "target node id in recycle bin (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -753,10 +726,7 @@ func (a *App) runFSArchiveBatchSetBuiltInType(args []string) error {
 	fs.Uint64Var(&nodeID, "node-id", 0, "archive directory node id (required, >0)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if nodeID == 0 {
@@ -817,10 +787,7 @@ func (a *App) runFSPathResolve(args []string) error {
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.StringVar(&pathValue, "path", "", "node path, e.g. /docs/ch1 (required)")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {
@@ -929,10 +896,7 @@ func (a *App) runFSList(args []string) error {
 	fs.Uint64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.Uint64Var(&nodeID, "node-id", 0, "node id (required)")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 || nodeID == 0 {
@@ -982,10 +946,7 @@ func (a *App) runFSSearch(args []string) error {
 	fs.StringVar(&tagIDsRaw, "tag-ids", "", "comma separated tag ids, e.g. 1,2,3")
 	fs.StringVar(&tagMatchMode, "tag-match-mode", "", "tag match mode: ANY or ALL")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 {

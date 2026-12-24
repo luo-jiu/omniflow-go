@@ -27,10 +27,7 @@ func (a *App) runStorageMigrate(args []string) error {
 	fs.StringVar(&targetProvider, "target-provider", "", "target provider alias (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -142,10 +139,7 @@ func (a *App) runMigrationList(args []string) error {
 	fs.StringVar(&statusList, "status", "", "comma-separated status filter (e.g. running,pending)")
 	fs.IntVar(&limit, "limit", 0, "max result size")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -187,10 +181,7 @@ func (a *App) runMigrationStatus(args []string) error {
 	fs.StringVar(&taskID, "task-id", "", "migration task id (required)")
 	fs.BoolVar(&showItems, "items", false, "include task items")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -270,10 +261,7 @@ func (a *App) runMigrationCancel(args []string) error {
 	fs.StringVar(&taskID, "task-id", "", "migration task id (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -315,10 +303,7 @@ func (a *App) runStorageDistribution(args []string) error {
 	fs.Int64Var(&libraryID, "library-id", 0, "library id (required)")
 	fs.Int64Var(&nodeID, "node-id", 0, "root node id (required)")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 

@@ -65,10 +65,7 @@ func (a *App) runLibrarySession(args []string) error {
 	fs := a.newFlagSet("lib session")
 	baseURL := fs.String("base-url", "", "API base URL")
 	id := fs.Uint64("library-id", 0, "library ID")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if *id == 0 || *id > 1<<53-1 {

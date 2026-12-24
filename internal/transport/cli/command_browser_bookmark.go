@@ -17,10 +17,7 @@ func (a *App) runBrowserBookmarkTree(args []string) error {
 	)
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -55,10 +52,7 @@ func (a *App) runBrowserBookmarkMatch(args []string) error {
 	fs.StringVar(&baseURL, "base-url", "", "API base url")
 	fs.StringVar(&rawURL, "url", "", "browser url to match (required)")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -112,10 +106,7 @@ func (a *App) runBrowserBookmarkCreate(args []string) error {
 	fs.StringVar(&iconURL, "icon-url", "", "bookmark icon url")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 
@@ -172,10 +163,7 @@ func (a *App) runBrowserBookmarkUpdate(args []string) error {
 	fs.BoolVar(&clearIcon, "clear-icon", false, "clear bookmark icon")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if bookmarkID == 0 {
@@ -247,10 +235,7 @@ func (a *App) runBrowserBookmarkMove(args []string) error {
 	fs.Uint64Var(&afterID, "after-id", 0, "insert after sibling id")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if bookmarkID == 0 {
@@ -307,10 +292,7 @@ func (a *App) runBrowserBookmarkDelete(args []string) error {
 	fs.Uint64Var(&bookmarkID, "id", 0, "bookmark id (required)")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if bookmarkID == 0 {
@@ -351,10 +333,7 @@ func (a *App) runBrowserBookmarkImport(args []string) error {
 	fs.StringVar(&source, "source", "", "import source label")
 	fs.BoolVar(&dryRun, "dry-run", false, "preview only, do not commit changes")
 	fs.BoolVar(&jsonOut, "json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	filePath = strings.TrimSpace(filePath)

@@ -22,10 +22,7 @@ func (a *App) runFSWrite(args []string) error {
 	fs.Uint64Var(&nodeID, "node-id", 0, "existing file node id")
 	fs.BoolVar(&dryRun, "dry-run", false, "validate without writing")
 	fs.BoolVar(&jsonOut, "json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if err := ensureNoExtraArgs(fs); err != nil {
+	if err := parseCommandFlags(fs, args); err != nil {
 		return err
 	}
 	if libraryID == 0 || nodeID == 0 || file == "" {

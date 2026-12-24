@@ -1,9 +1,22 @@
 package cli
 
 import (
+	"flag"
 	"strings"
 	"testing"
 )
+
+func TestParseCommandFlagsPreservesHelpAndParsedOptions(t *testing.T) {
+	var app App
+	fs := app.newFlagSet("sample")
+	jsonOut := fs.Bool("json", false, "")
+	if err := parseCommandFlags(fs, []string{"--json", "-h", "extra"}); err != flag.ErrHelp {
+		t.Fatalf("expected flag.ErrHelp before checking extra arguments, got %v", err)
+	}
+	if !*jsonOut {
+		t.Fatal("lost --json parsed before the error")
+	}
+}
 
 func TestParseUint64CSV(t *testing.T) {
 	t.Parallel()
