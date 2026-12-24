@@ -28,9 +28,5 @@ func (h *NodeHandler) SearchNodes(ctx *gin.Context) {
 		TagMatchMode: req.TagMatchMode,
 		Limit:        req.Limit,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, nodes)
+	respondUseCase(ctx, nodes, err)
 }

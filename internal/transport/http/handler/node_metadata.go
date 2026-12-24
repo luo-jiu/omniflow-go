@@ -37,9 +37,5 @@ func (h *NodeHandler) BrowseMetadata(ctx *gin.Context) {
 		Query: domainnode.MetadataQuery{LibraryID: req.LibraryID, Mode: req.Mode, ParentID: req.ParentID, NodeID: req.NodeID,
 			AncestorID: req.AncestorID, Keyword: req.Keyword, Names: req.Names, NodeType: req.NodeType, TagIDs: req.TagIDs, TagMatchMode: req.TagMatchMode, IncludeCovers: req.IncludeCovers},
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, page)
+	respondUseCase(ctx, page, err)
 }

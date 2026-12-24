@@ -45,9 +45,5 @@ func (h *NodeHandler) CreateNode(ctx *gin.Context) {
 		ConflictPolicy: usecase.NodeNameConflictPolicy(req.ConflictPolicy),
 		DryRun:         dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, created)
+	respondUseCase(ctx, created, err)
 }

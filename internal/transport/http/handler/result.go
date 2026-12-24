@@ -32,6 +32,23 @@ type Result struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
+func respondUseCase(ctx *gin.Context, data any, err error) {
+	if err != nil {
+		HandleUseCaseError(ctx, err)
+		return
+	}
+	Success(ctx, data)
+}
+
+// 仅用于预演时包装结果的接口。只标记预演响应头的接口仍用 respondUseCase。
+func respondUseCaseWithDryRun(ctx *gin.Context, dryRun bool, data any, err error) {
+	if err != nil {
+		HandleUseCaseError(ctx, err)
+		return
+	}
+	SuccessWithDryRun(ctx, dryRun, data)
+}
+
 func Success(ctx *gin.Context, data any) {
 	respond(ctx, http.StatusOK, SuccessCode, defaultSuccessMsg, data)
 }

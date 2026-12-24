@@ -65,11 +65,7 @@ func (h *NodeHandler) RenameNodesConditional(ctx *gin.Context) {
 	result, err := h.nodeUseCase.RenameBatch(ctx.Request.Context(), usecase.RenameBatchCommand{
 		Actor: actorFromContext(ctx), LibraryID: req.LibraryID, OperationID: req.OperationID, Items: items, DryRun: dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, result)
+	respondUseCaseWithDryRun(ctx, dryRun, result, err)
 }
 
 // RenameNodesStatus 查询自己的操作回执；not_found 不保证没有在途请求。
@@ -86,9 +82,5 @@ func (h *NodeHandler) RenameNodesStatus(ctx *gin.Context) {
 		return
 	}
 	result, err := h.nodeUseCase.RenameBatchStatus(ctx.Request.Context(), actorFromContext(ctx), req.LibraryID, req.OperationID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }

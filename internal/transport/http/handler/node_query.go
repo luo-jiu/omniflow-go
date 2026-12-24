@@ -17,11 +17,7 @@ func (h *NodeHandler) GetLibraryRootNodeID(ctx *gin.Context) {
 	}
 
 	rootNodeID, err := h.nodeUseCase.GetLibraryRootNodeID(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, rootNodeID)
+	respondUseCase(ctx, rootNodeID, err)
 }
 
 // GetAllDescendants 获取当前节点及其完整子树。
@@ -37,11 +33,7 @@ func (h *NodeHandler) GetAllDescendants(ctx *gin.Context) {
 	}
 
 	nodes, err := h.nodeUseCase.GetAllDescendants(ctx.Request.Context(), actorFromContext(ctx), nodeID, libraryID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, nodes)
+	respondUseCase(ctx, nodes, err)
 }
 
 // GetDirectChildren 获取当前节点的直接子节点。
@@ -57,11 +49,7 @@ func (h *NodeHandler) GetDirectChildren(ctx *gin.Context) {
 	}
 
 	nodes, err := h.nodeUseCase.GetDirectChildren(ctx.Request.Context(), actorFromContext(ctx), nodeID, libraryID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, nodes)
+	respondUseCase(ctx, nodes, err)
 }
 
 // GetArchiveCards 分页获取归档页卡片（按内置类型过滤，并返回封面节点信息）。
@@ -96,11 +84,7 @@ func (h *NodeHandler) GetArchiveCards(ctx *gin.Context) {
 		Offset:      query.Offset,
 		Limit:       query.Limit,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // GetAncestors 获取从根到当前节点的祖先链。
@@ -116,11 +100,7 @@ func (h *NodeHandler) GetAncestors(ctx *gin.Context) {
 	}
 
 	nodes, err := h.nodeUseCase.GetAncestors(ctx.Request.Context(), actorFromContext(ctx), nodeID, libraryID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, nodes)
+	respondUseCase(ctx, nodes, err)
 }
 
 // GetFullPath 获取节点的完整路径字符串。
@@ -136,9 +116,5 @@ func (h *NodeHandler) GetFullPath(ctx *gin.Context) {
 	}
 
 	path, err := h.nodeUseCase.GetFullPath(ctx.Request.Context(), actorFromContext(ctx), nodeID, libraryID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, path)
+	respondUseCase(ctx, path, err)
 }

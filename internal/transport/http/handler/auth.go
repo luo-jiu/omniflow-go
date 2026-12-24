@@ -104,11 +104,7 @@ func (h *AuthHandler) Status(ctx *gin.Context) {
 	}
 
 	ok, err := h.authUseCase.Check(ctx.Request.Context(), query.Username, query.Token)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, ok)
+	respondUseCase(ctx, ok, err)
 }
 
 // Logout 注销当前登录 token。

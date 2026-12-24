@@ -153,11 +153,7 @@ func (h *NodeHandler) MoveNodesBatch(ctx *gin.Context) {
 		Items:           items,
 		DryRun:          dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // SortComicChildrenByName 对支持名称排序的内置类型目录直接子节点按名称重排。
@@ -201,11 +197,7 @@ func (h *NodeHandler) BatchSetArchiveChildrenBuiltInType(ctx *gin.Context) {
 			NodeID: uri.NodeID,
 		},
 	)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // DeleteNodeAndChildren 删除指定祖先节点及其子树。
@@ -232,9 +224,5 @@ func (h *NodeHandler) DeleteNodeAndChildren(ctx *gin.Context) {
 		NodeID:    uri.NodeID,
 		DryRun:    dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, ok)
+	respondUseCase(ctx, ok, err)
 }

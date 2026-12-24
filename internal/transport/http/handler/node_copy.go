@@ -62,21 +62,13 @@ func (h *NodeHandler) CopyNode(ctx *gin.Context) {
 		return
 	}
 	result, err := h.nodeUseCase.Copy(ctx.Request.Context(), cmd)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // GetCopyTask 返回当前身份的一项复制操作和最终回执。
 func (h *NodeHandler) GetCopyTask(ctx *gin.Context) {
 	task, err := h.nodeUseCase.CopyTask(ctx.Request.Context(), actorFromContext(ctx), ctx.Param("operationId"))
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, task)
+	respondUseCase(ctx, task, err)
 }
 
 // ListCopyTasks 列出当前身份可读取的最近复制操作。
@@ -86,9 +78,5 @@ func (h *NodeHandler) ListCopyTasks(ctx *gin.Context) {
 		return
 	}
 	tasks, err := h.nodeUseCase.CopyTasks(ctx.Request.Context(), actorFromContext(ctx), visible)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, tasks)
+	respondUseCase(ctx, tasks, err)
 }

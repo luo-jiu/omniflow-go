@@ -56,11 +56,7 @@ func (h *DirectoryHandler) AttachStorageOrphans(ctx *gin.Context) {
 		respond(ctx, http.StatusServiceUnavailable, ServiceErrorCode, "storage temporarily unavailable", nil)
 		return
 	}
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, result)
+	respondUseCaseWithDryRun(ctx, dryRun, result, err)
 }
 
 func (h *DirectoryHandler) recoverOrphan(ctx *gin.Context, imageOnly bool) {

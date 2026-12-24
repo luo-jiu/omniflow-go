@@ -45,11 +45,7 @@ func (h *LibraryHandler) AccessLockStatus(ctx *gin.Context) {
 		return
 	}
 	result, err := h.libraryUseCase.LibraryAccessStatus(ctx.Request.Context(), actorFromContext(ctx), id)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // AccessLockChallenge starts a new device authentication challenge.
@@ -92,11 +88,7 @@ func (h *LibraryHandler) AccessLockVerify(ctx *gin.Context) {
 	result, err := h.libraryUseCase.VerifyLibraryAccessChallenge(
 		ctx.Request.Context(), actorFromContext(ctx), id, req.ChallengeID, req.Signature, dryRun,
 	)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, result)
+	respondUseCaseWithDryRun(ctx, dryRun, result, err)
 }
 
 // AccessLockRenew extends this desktop's grant.
@@ -106,11 +98,7 @@ func (h *LibraryHandler) AccessLockRenew(ctx *gin.Context) {
 		return
 	}
 	result, err := h.libraryUseCase.RenewLibraryAccess(ctx.Request.Context(), actorFromContext(ctx), id)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // AccessLockRevoke relocks access for the specified grant.

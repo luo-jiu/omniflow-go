@@ -74,11 +74,7 @@ func (h *UserHandler) GetActualUserByUsername(ctx *gin.Context) {
 	}
 
 	user, err := h.userUseCase.GetByUsername(ctx.Request.Context(), uri.Username)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, user)
+	respondUseCase(ctx, user, err)
 }
 
 // HasUsername 校验用户名是否可用（与 Java 语义保持一致）。
@@ -94,11 +90,7 @@ func (h *UserHandler) HasUsername(ctx *gin.Context) {
 	}
 
 	ok, err := h.userUseCase.HasUsername(ctx.Request.Context(), query.Username)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, ok)
+	respondUseCase(ctx, ok, err)
 }
 
 // RegisterUser 注册新用户。
@@ -181,11 +173,7 @@ func (h *UserHandler) GetCurrentUser(ctx *gin.Context) {
 	}
 
 	user, err := h.userUseCase.GetCurrent(ctx.Request.Context(), actorFromContext(ctx))
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, user)
+	respondUseCase(ctx, user, err)
 }
 
 // UpdateCurrentUser 更新当前登录用户资料。
@@ -213,11 +201,7 @@ func (h *UserHandler) UpdateCurrentUser(ctx *gin.Context) {
 		Ext:      req.Ext,
 		DryRun:   dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, updated)
+	respondUseCaseWithDryRun(ctx, dryRun, updated, err)
 }
 
 // UpdateCurrentUserPassword 修改当前登录用户密码。
@@ -288,9 +272,5 @@ func (h *UserHandler) UploadCurrentUserAvatar(ctx *gin.Context) {
 		Content:     file,
 		DryRun:      dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, updated)
+	respondUseCaseWithDryRun(ctx, dryRun, updated, err)
 }

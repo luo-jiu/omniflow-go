@@ -16,6 +16,34 @@ import (
 	"omniflow-go/internal/usecase"
 )
 
+func TestUseCaseResultKeepsPlainDataWithDryRunHeader(t *testing.T) {
+	rec := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(rec)
+	MarkDryRunHeader(ctx, true)
+	respondUseCase(ctx, false, nil)
+
+	var body Result
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Data != false || rec.Header().Get(dryRunHeaderKey) != "true" {
+		t.Fatalf("unexpected plain result: %s", rec.Body)
+	}
+}
+
+func TestUseCaseResultRegistersFailureOnce(t *testing.T) {
+	for _, wrapped := range []bool{false, true} {
+		rec := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(rec)
+		err := fmt.Errorf("wrapped: %w", usecase.ErrNodeNameConflict)
+		if wrapped {
+			respondUseCaseWithDryRun(ctx, true, "ignored", err)
+		} else {
+			respondUseCase(ctx, "ignored", err)
+		}
+		if len(ctx.Errors) != 1 || ctx.Errors[0].Err != err || rec.Code != http.StatusConflict || rec.Header().Get(dryRunHeaderKey) != "" {
+			t.Fatalf("wrapped=%t: unexpected error response %d, errors=%v", wrapped, rec.Code, ctx.Errors)
+		}
+	}
+}
+
 func TestSuccessWithDryRun(t *testing.T) {
 	t.Parallel()
 

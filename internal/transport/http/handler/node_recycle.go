@@ -19,11 +19,7 @@ func (h *NodeHandler) GetRecycleBinItems(ctx *gin.Context) {
 	}
 
 	items, err := h.nodeUseCase.GetRecycleBinItems(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, items)
+	respondUseCase(ctx, items, err)
 }
 
 // ClearRecycleBin 清空资料库回收站顶层条目。
@@ -80,11 +76,7 @@ func (h *NodeHandler) RestoreNodeAndChildren(ctx *gin.Context) {
 		NodeID:    uri.NodeID,
 		DryRun:    dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, ok)
+	respondUseCase(ctx, ok, err)
 }
 
 // HardDeleteNodeAndChildren 彻底删除回收站中的节点及其后代。
@@ -111,9 +103,5 @@ func (h *NodeHandler) HardDeleteNodeAndChildren(ctx *gin.Context) {
 		NodeID:    uri.NodeID,
 		DryRun:    dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, ok)
+	respondUseCase(ctx, ok, err)
 }

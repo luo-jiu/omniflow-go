@@ -46,9 +46,5 @@ func (h *NodeHandler) SortChildren(ctx *gin.Context) {
 		Actor: actorFromContext(ctx), LibraryID: req.LibraryID, ParentID: uri.NodeID,
 		By: req.By, Direction: req.Direction, NodeIDs: ids, DryRun: dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }

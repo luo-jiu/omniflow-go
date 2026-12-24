@@ -54,11 +54,7 @@ func (h *LibraryHandler) Scroll(ctx *gin.Context) {
 		LastID: query.LastID,
 		Size:   query.Size,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // Get 按 ID 获取资料库摘要。
@@ -74,11 +70,7 @@ func (h *LibraryHandler) Get(ctx *gin.Context) {
 		return
 	}
 	result, err := h.libraryUseCase.Get(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // TreeRevision 查询当前资料库的目录与标签版本。
@@ -93,11 +85,7 @@ func (h *LibraryHandler) TreeRevision(ctx *gin.Context) {
 		return
 	}
 	result, err := h.libraryUseCase.TreeRevision(ctx.Request.Context(), actorFromContext(ctx), uri.ID)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // Create 创建资料库。
@@ -126,11 +114,7 @@ func (h *LibraryHandler) Create(ctx *gin.Context) {
 		Name:   strings.TrimSpace(req.Name),
 		DryRun: dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, created)
+	respondUseCase(ctx, created, err)
 }
 
 // Update 按 ID 更新资料库信息。

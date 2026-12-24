@@ -179,9 +179,5 @@ func (h *DirectoryHandler) updateFileContent(ctx *gin.Context, requireCondition 
 		Content:            strings.NewReader(*req.Content),
 		DryRun:             dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, node)
+	respondUseCaseWithDryRun(ctx, dryRun, node, err)
 }

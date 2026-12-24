@@ -66,11 +66,7 @@ func (h *BrowserBookmarkHandler) Tree(ctx *gin.Context) {
 	rows, err := h.useCase.ListTree(ctx.Request.Context(), usecase.ListBrowserBookmarksQuery{
 		Actor: actorFromContext(ctx),
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, rows)
+	respondUseCase(ctx, rows, err)
 }
 
 func (h *BrowserBookmarkHandler) Match(ctx *gin.Context) {
@@ -90,11 +86,7 @@ func (h *BrowserBookmarkHandler) Match(ctx *gin.Context) {
 		Actor: actorFromContext(ctx),
 		URL:   strings.TrimSpace(query.URL),
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 func (h *BrowserBookmarkHandler) Create(ctx *gin.Context) {
@@ -125,11 +117,7 @@ func (h *BrowserBookmarkHandler) Create(ctx *gin.Context) {
 		IconURL:  strings.TrimSpace(req.IconURL),
 		DryRun:   dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, row)
+	respondUseCaseWithDryRun(ctx, dryRun, row, err)
 }
 
 func (h *BrowserBookmarkHandler) Update(ctx *gin.Context) {
@@ -160,11 +148,7 @@ func (h *BrowserBookmarkHandler) Update(ctx *gin.Context) {
 		IconURL: trimOptionalString(req.IconURL),
 		DryRun:  dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, row)
+	respondUseCaseWithDryRun(ctx, dryRun, row, err)
 }
 
 func (h *BrowserBookmarkHandler) Move(ctx *gin.Context) {
@@ -196,11 +180,7 @@ func (h *BrowserBookmarkHandler) Move(ctx *gin.Context) {
 		AfterID:  normalizeOptionalUint64Ptr(req.AfterID),
 		DryRun:   dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, row)
+	respondUseCaseWithDryRun(ctx, dryRun, row, err)
 }
 
 func (h *BrowserBookmarkHandler) Delete(ctx *gin.Context) {
@@ -252,11 +232,7 @@ func (h *BrowserBookmarkHandler) Import(ctx *gin.Context) {
 		Items:  toImportBrowserBookmarkItems(req.Items),
 		DryRun: dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, result)
+	respondUseCaseWithDryRun(ctx, dryRun, result, err)
 }
 
 func trimOptionalString(value *string) *string {

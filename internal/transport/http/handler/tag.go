@@ -123,11 +123,7 @@ func (h *TagHandler) ListTags(ctx *gin.Context) {
 		Dimension:    query.Dimension,
 		ResourceKind: query.ResourceKind,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, tags)
+	respondUseCase(ctx, tags, err)
 }
 
 // FileLabelBadges 批量读取同库节点的文件标签颜色。
@@ -149,11 +145,7 @@ func (h *TagHandler) FileLabelBadges(ctx *gin.Context) {
 		return
 	}
 	result, err := h.tagUseCase.ListFileLabelBadges(ctx.Request.Context(), actorFromContext(ctx), query.LibraryID, ids)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // CreateTag 新建标签。
@@ -210,11 +202,7 @@ func (h *TagHandler) CreateTag(ctx *gin.Context) {
 		Description:  strings.TrimSpace(req.Description),
 		DryRun:       dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, tag)
+	respondUseCaseWithDryRun(ctx, dryRun, tag, err)
 }
 
 // UpdateTag 修改标签。
@@ -270,11 +258,7 @@ func (h *TagHandler) UpdateTag(ctx *gin.Context) {
 		Description:  optionalTagString(req.Description.pointer()),
 		DryRun:       dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, tag)
+	respondUseCaseWithDryRun(ctx, dryRun, tag, err)
 }
 
 // DeleteTag 删除标签（软删除）。

@@ -40,11 +40,7 @@ func (h *FileHandler) UploadFile(ctx *gin.Context) {
 		ContentType: fileHeader.Header.Get("Content-Type"),
 		Content:     file,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, url)
+	respondUseCase(ctx, url, err)
 }
 
 // GetFileLink 按路径和文件名获取对象访问链接。
@@ -69,9 +65,5 @@ func (h *FileHandler) GetFileLink(ctx *gin.Context) {
 		FileName:      fileName,
 		ExpiryMinutes: expiry,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, url)
+	respondUseCase(ctx, url, err)
 }

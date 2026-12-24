@@ -68,11 +68,7 @@ func (h *UploadHandler) Init(ctx *gin.Context) {
 		StorageProvider: req.StorageProvider,
 		StrictParent:    req.StrictParent,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // SignParts 颁发分片预签名 URL，并隐式续约 lease。
@@ -86,11 +82,7 @@ func (h *UploadHandler) SignParts(ctx *gin.Context) {
 		UploadID:    req.UploadID,
 		PartNumbers: req.PartNumbers,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // ListParts 透传 MinIO ListParts 用于断点续传。
@@ -144,11 +136,7 @@ func (h *UploadHandler) Complete(ctx *gin.Context) {
 		Parts:             parts,
 		ConflictPolicy:    usecase.NodeNameConflictPolicy(req.ConflictPolicy),
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, node)
+	respondUseCase(ctx, node, err)
 }
 
 // ReconcileCompletion 核对 complete 是否已经提交；未命中与跨 actor 查询统一返回 unknown。
@@ -163,11 +151,7 @@ func (h *UploadHandler) ReconcileCompletion(ctx *gin.Context) {
 		actorFromContext(ctx),
 		operationID,
 	)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }
 
 // Abort 取消上传，回收 MinIO + 删 session。

@@ -38,11 +38,7 @@ func (h *BrowserFileMappingHandler) List(ctx *gin.Context) {
 	rows, err := h.useCase.List(ctx.Request.Context(), usecase.ListBrowserFileMappingsQuery{
 		Actor: actorFromContext(ctx),
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, rows)
+	respondUseCase(ctx, rows, err)
 }
 
 func (h *BrowserFileMappingHandler) Resolve(ctx *gin.Context) {
@@ -62,11 +58,7 @@ func (h *BrowserFileMappingHandler) Resolve(ctx *gin.Context) {
 		Actor:   actorFromContext(ctx),
 		FileExt: strings.TrimSpace(query.FileExt),
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, row)
+	respondUseCase(ctx, row, err)
 }
 
 func (h *BrowserFileMappingHandler) Create(ctx *gin.Context) {
@@ -94,11 +86,7 @@ func (h *BrowserFileMappingHandler) Create(ctx *gin.Context) {
 		SiteURL: strings.TrimSpace(req.SiteURL),
 		DryRun:  dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, row)
+	respondUseCaseWithDryRun(ctx, dryRun, row, err)
 }
 
 func (h *BrowserFileMappingHandler) Update(ctx *gin.Context) {
@@ -131,11 +119,7 @@ func (h *BrowserFileMappingHandler) Update(ctx *gin.Context) {
 		SiteURL: strings.TrimSpace(req.SiteURL),
 		DryRun:  dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, row)
+	respondUseCaseWithDryRun(ctx, dryRun, row, err)
 }
 
 func (h *BrowserFileMappingHandler) Delete(ctx *gin.Context) {

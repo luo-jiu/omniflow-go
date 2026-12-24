@@ -30,11 +30,7 @@ func (h *NodeHandler) UpdateNodeTags(ctx *gin.Context) {
 	}
 	result, err := h.nodeUseCase.UpdateNodeTags(ctx.Request.Context(), usecase.NodeTagDeltaCommand{Actor: actorFromContext(ctx),
 		NodeID: uri.NodeID, LibraryID: req.LibraryID, AddTagIDs: req.AddTagIDs, RemoveTagIDs: req.RemoveTagIDs, DryRun: dryRun})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, result)
+	respondUseCaseWithDryRun(ctx, dryRun, result, err)
 }
 
 // ReadNodeTags 返回正式节点标签关系。
@@ -56,9 +52,5 @@ func (h *NodeHandler) ReadNodeTags(ctx *gin.Context) {
 		return
 	}
 	result, err := h.nodeUseCase.ReadNodeTags(ctx.Request.Context(), actorFromContext(ctx), uri.NodeID, req.LibraryID, req.Usage)
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, result)
+	respondUseCase(ctx, result, err)
 }

@@ -28,11 +28,7 @@ func (h *UserHandler) ListCurrentUserPreferences(ctx *gin.Context) {
 	preferences, err := h.preferenceUseCase.List(ctx.Request.Context(), usecase.ListUserPreferencesQuery{
 		Actor: actorFromContext(ctx),
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, preferences)
+	respondUseCase(ctx, preferences, err)
 }
 
 // GetCurrentUserPreference 获取当前用户指定命名空间的跨设备偏好。
@@ -50,11 +46,7 @@ func (h *UserHandler) GetCurrentUserPreference(ctx *gin.Context) {
 		Actor:     actorFromContext(ctx),
 		Namespace: uri.Namespace,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	Success(ctx, preference)
+	respondUseCase(ctx, preference, err)
 }
 
 // UpsertCurrentUserPreference 保存当前用户指定命名空间的跨设备偏好。
@@ -86,9 +78,5 @@ func (h *UserHandler) UpsertCurrentUserPreference(ctx *gin.Context) {
 		ExpectedRevision: req.ExpectedRevision,
 		DryRun:           dryRun,
 	})
-	if err != nil {
-		HandleUseCaseError(ctx, err)
-		return
-	}
-	SuccessWithDryRun(ctx, dryRun, preference)
+	respondUseCaseWithDryRun(ctx, dryRun, preference, err)
 }
