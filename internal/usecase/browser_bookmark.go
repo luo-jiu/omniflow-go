@@ -677,31 +677,8 @@ func buildBookmarkSortOrders(ids []uint64) []repository.BrowserBookmarkSortOrder
 	return orders
 }
 
-func (u *BrowserBookmarkUseCase) withinTx(ctx context.Context, fn func(ctx context.Context) error) error {
-	if u.tx == nil {
-		return fn(ctx)
-	}
-	return u.tx.WithinTx(ctx, fn)
-}
-
 func (u *BrowserBookmarkUseCase) withinMutationTx(ctx context.Context, dryRun bool, fn func(ctx context.Context) error) error {
-	if !dryRun {
-		return u.withinTx(ctx, fn)
-	}
-	if u.tx == nil {
-		return fmt.Errorf("%w: dry-run requires transaction manager", ErrInvalidArgument)
-	}
-
-	err := u.tx.WithinTx(ctx, func(txCtx context.Context) error {
-		if err := fn(txCtx); err != nil {
-			return err
-		}
-		return errUsecaseDryRunRollback
-	})
-	if err != nil && !errors.Is(err, errUsecaseDryRunRollback) {
-		return err
-	}
-	return nil
+	return runMutationTx(ctx, u.tx, dryRun, fn)
 }
 
 func (u *BrowserBookmarkUseCase) writeAudit(ctx context.Context, principal actor.Actor, action string, success bool, metadata map[string]any) error {

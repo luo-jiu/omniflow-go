@@ -1381,23 +1381,7 @@ func (u *NodeUseCase) withinTx(ctx context.Context, fn func(ctx context.Context)
 }
 
 func (u *NodeUseCase) withinMutationTx(ctx context.Context, dryRun bool, fn func(ctx context.Context) error) error {
-	if !dryRun {
-		return u.withinTx(ctx, fn)
-	}
-	if u.tx == nil {
-		return fmt.Errorf("%w: dry-run requires transaction manager", ErrInvalidArgument)
-	}
-
-	err := u.tx.WithinTx(ctx, func(txCtx context.Context) error {
-		if err := fn(txCtx); err != nil {
-			return err
-		}
-		return errUsecaseDryRunRollback
-	})
-	if err != nil && !errors.Is(err, errUsecaseDryRunRollback) {
-		return err
-	}
-	return nil
+	return runMutationTx(ctx, u.tx, dryRun, fn)
 }
 
 func (u *NodeUseCase) AuthorizeMutation(ctx context.Context, principal actor.Actor, libraryID uint64) error {

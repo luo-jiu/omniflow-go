@@ -27,7 +27,21 @@ func TestMutationTransactionContract(t *testing.T) {
 		"browser_file_mapping": func(tx repository.Transactor) mutation { return &BrowserFileMappingUseCase{tx: tx} },
 	}
 	failure := errors.New("mutation failed")
+	txFailure := errors.New("transaction failed")
 	for name, newUsecase := range mutations {
+		t.Run(name+"/execute_without_tx", func(t *testing.T) {
+			calls := 0
+			err := newUsecase(nil).withinMutationTx(t.Context(), false, func(ctx context.Context) error {
+				calls++
+				if ctx != t.Context() {
+					t.Error("caller context changed")
+				}
+				return failure
+			})
+			if calls != 1 || err != failure {
+				t.Fatalf("calls=%d, error=%v", calls, err)
+			}
+		})
 		t.Run(name+"/preview_without_tx", func(t *testing.T) {
 			err := newUsecase(nil).withinMutationTx(t.Context(), true, func(context.Context) error {
 				t.Fatal("preview ran without a transaction manager")
@@ -37,15 +51,33 @@ func TestMutationTransactionContract(t *testing.T) {
 				t.Fatalf("expected ErrInvalidArgument, got %v", err)
 			}
 		})
+		for mode, dryRun := range map[string]bool{"execute_cancelled": false, "preview_cancelled": true} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				tx := &fakeTransactor{}
+				err := newUsecase(tx).withinMutationTx(ctx, dryRun, func(txCtx context.Context) error {
+					cancel()
+					return txCtx.Err()
+				})
+				if tx.calls != 1 || err != context.Canceled {
+					t.Fatalf("calls=%d, error=%v", tx.calls, err)
+				}
+			})
+		}
 		for _, tc := range []struct {
-			mode   string
-			dryRun bool
-			err    error
+			mode                string
+			dryRun              bool
+			err                 error
+			beginErr, commitErr error
 		}{
-			{"execute", false, nil},
-			{"preview", true, nil},
-			{"execute_error", false, failure},
-			{"preview_error", true, failure},
+			{mode: "execute"},
+			{mode: "preview", dryRun: true},
+			{mode: "execute_error", err: failure},
+			{mode: "preview_error", dryRun: true, err: failure},
+			{mode: "execute_begin_error", beginErr: txFailure},
+			{mode: "preview_begin_error", dryRun: true, beginErr: txFailure},
+			{mode: "commit_error", commitErr: txFailure},
 		} {
 			t.Run(name+"/"+tc.mode, func(t *testing.T) {
 				db, mock, err := sqlmock.New()
@@ -58,11 +90,15 @@ func TestMutationTransactionContract(t *testing.T) {
 					t.Fatal(err)
 				}
 				usecase := newUsecase(repository.NewTransactor(gdb))
-				mock.ExpectBegin()
-				if tc.dryRun || tc.err != nil {
+				wantCalls, wantErr := 1, tc.err
+				mock.ExpectBegin().WillReturnError(tc.beginErr)
+				if tc.beginErr != nil {
+					wantCalls, wantErr = 0, tc.beginErr
+				} else if tc.dryRun || tc.err != nil {
 					mock.ExpectRollback()
 				} else {
-					mock.ExpectCommit()
+					mock.ExpectCommit().WillReturnError(tc.commitErr)
+					wantErr = tc.commitErr
 				}
 				calls := 0
 				type callerKey struct{}
@@ -74,8 +110,8 @@ func TestMutationTransactionContract(t *testing.T) {
 					}
 					return tc.err
 				})
-				if calls != 1 || !errors.Is(err, tc.err) {
-					t.Errorf("calls=%d, error=%v, want 1 call and %v", calls, err, tc.err)
+				if calls != wantCalls || !errors.Is(err, wantErr) {
+					t.Errorf("calls=%d, error=%v, want %d calls and %v", calls, err, wantCalls, wantErr)
 				}
 				if err := mock.ExpectationsWereMet(); err != nil {
 					t.Error(err)
