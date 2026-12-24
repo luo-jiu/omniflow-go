@@ -189,12 +189,13 @@ func (h *StorageConfigHandler) UpdateProvider(ctx *gin.Context) {
 		return
 	}
 
-	if _, exists := rawCfg.Providers[alias]; !exists {
+	current, exists := rawCfg.Providers[alias]
+	if !exists {
 		respond(ctx, http.StatusNotFound, ClientErrorCode, fmt.Sprintf("provider %q not found", alias), nil)
 		return
 	}
 
-	rawCfg.Providers[alias] = toProviderConfig(
+	next := toProviderConfig(
 		req.Type,
 		req.Endpoint,
 		req.PublicEndpoint,
@@ -205,12 +206,27 @@ func (h *StorageConfigHandler) UpdateProvider(ctx *gin.Context) {
 		req.Region,
 		req.Label,
 	)
+	if providerTarget(current) == providerTarget(next) {
+		if next.AccessKey == "" {
+			next.AccessKey = current.AccessKey
+		}
+		if next.SecretKey == "" {
+			next.SecretKey = current.SecretKey
+		}
+	}
+	rawCfg.Providers[alias] = next
 
 	if err := h.saveAndReload(rawCfg); err != nil {
 		HandleUseCaseError(ctx, err)
 		return
 	}
 	SuccessNoData(ctx)
+}
+
+// 只排除展示名与凭据，连接字段有任何变化都不沿用旧凭据。
+func providerTarget(p config.ProviderConfig) config.ProviderConfig {
+	p.Label, p.AccessKey, p.SecretKey = "", "", ""
+	return p
 }
 
 // DeleteProvider 删除 provider（默认 provider 不可删除）。
