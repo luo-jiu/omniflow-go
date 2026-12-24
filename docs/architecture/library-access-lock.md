@@ -4,6 +4,8 @@
 
 资料库所有者可将资料库与一个已注册设备的 P-256 公钥绑定。服务端持续检查该资料库的访问授权，库名和锁定标记仍可供所有者查看。文件、目录、搜索、标签、缩略图及常规内容写入均受保护。旧库默认保持开放。
 
+回收站列表 `GET /api/v1/nodes/recycle/library/:libraryId` 按同库内容读取授权。桌面端与 CLI 共用该接口。未登录沿用 HTTP 401，无读取权限返回 HTTP 403，受保护库未解锁返回 HTTP 423 和 `LIBRARY_LOCKED`。拒绝时不查询已删除节点，已授权的列表结构和排序不变。
+
 ## HTTP 契约
 
 以下路由使用现有 Bearer 会话，基础路径为 `/api/v1/libraries/:libraryId/access-lock`。资料库列表和摘要带 `accessLocked`。受保护资料库拒绝缺少有效授权的内容请求，返回 HTTP 423 和 `LIBRARY_LOCKED`。

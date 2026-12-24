@@ -18,7 +18,7 @@ func (h *NodeHandler) GetRecycleBinItems(ctx *gin.Context) {
 		return
 	}
 
-	items, err := h.nodeUseCase.GetRecycleBinItems(ctx.Request.Context(), uri.LibraryID)
+	items, err := h.nodeUseCase.GetRecycleBinItems(ctx.Request.Context(), actorFromContext(ctx), uri.LibraryID)
 	if err != nil {
 		HandleUseCaseError(ctx, err)
 		return

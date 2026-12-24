@@ -306,6 +306,48 @@ func TestCaptureResourceMonitorSample(t *testing.T) {
 	}
 }
 
+func TestListRecycleBinReadAccess(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+	}{{200, "0"}, {401, "A00200"}, {403, "A000403"}, {423, "LIBRARY_LOCKED"}, {500, "B000001"}} {
+		t.Run(tc.code, func(t *testing.T) {
+			client := NewClient("http://example.test", "synthetic", "synthetic")
+			calls := 0
+			client.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/nodes/recycle/library/7" || r.Header.Get("Authorization") == "" || r.Header.Get("username") == "" {
+					t.Fatal("unexpected recycle list request")
+				}
+				rec := httptest.NewRecorder()
+				rec.WriteHeader(tc.status)
+				body := map[string]any{"code": tc.code, "request_id": "read-test"}
+				if tc.status == 200 {
+					body["data"] = []RecycleItem{{ID: 12}}
+				}
+				if err := json.NewEncoder(rec).Encode(body); err != nil {
+					t.Fatal(err)
+				}
+				return rec.Result(), nil
+			})
+			items, err := client.ListRecycleBin(context.Background(), 7)
+			if calls != 1 {
+				t.Fatalf("got %d requests", calls)
+			}
+			if tc.status == 200 {
+				if err != nil || len(items) != 1 || items[0].ID != 12 {
+					t.Fatal("unexpected recycle list")
+				}
+				return
+			}
+			apiErr, ok := err.(*APIError)
+			if !ok || apiErr.Code != tc.code || apiErr.StatusCode != tc.status || apiErr.RequestID != "read-test" || len(items) > 0 {
+				t.Fatal("expected original API error without items")
+			}
+		})
+	}
+}
+
 func TestClearRecycleBin(t *testing.T) {
 	t.Parallel()
 

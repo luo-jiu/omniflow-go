@@ -1017,7 +1017,8 @@ func (u *NodeUseCase) DeleteNodeAndChildren(ctx context.Context, cmd DeleteNodeT
 	return true, nil
 }
 
-func (u *NodeUseCase) GetRecycleBinItems(ctx context.Context, libraryID uint64) ([]domainnode.RecycleItem, error) {
+// GetRecycleBinItems 校验资料库读取权限后，列出回收站顶层条目。
+func (u *NodeUseCase) GetRecycleBinItems(ctx context.Context, principal actor.Actor, libraryID uint64) ([]domainnode.RecycleItem, error) {
 	if err := u.ensureNodesConfigured(); err != nil {
 		return nil, err
 	}
@@ -1025,6 +1026,10 @@ func (u *NodeUseCase) GetRecycleBinItems(ctx context.Context, libraryID uint64) 
 	if libraryID == 0 {
 		slog.WarnContext(ctx, "node.recycle.invalid_argument", "reason", "library_id_missing")
 		return nil, fmt.Errorf("%w: library id is required", ErrInvalidArgument)
+	}
+
+	if err := u.AuthorizeRead(ctx, principal, libraryID); err != nil {
+		return nil, err
 	}
 
 	rows, err := u.nodes.ListDeletedNodes(ctx, libraryID)
