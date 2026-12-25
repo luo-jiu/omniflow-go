@@ -217,6 +217,11 @@ func (u *DirectoryUseCase) BatchGetFileContentTokens(
 	return result, nil
 }
 
+var (
+	errFileContentChanged        = newClientMessageError(errors.Join(ErrConflict, repository.ErrConflict), "file content changed; read the file again")
+	errFileContentReceiptUnknown = errors.New("file content receipt unavailable; check the current version")
+)
+
 // UpdateFileContent 按节点 ID 原地替换文件内容，保留节点身份和目录位置。
 func (u *DirectoryUseCase) UpdateFileContent(
 	ctx context.Context,
@@ -254,7 +259,7 @@ func (u *DirectoryUseCase) UpdateFileContent(
 		return domainnode.Node{}, err
 	}
 	if cmd.ExpectedStorageKey != nil && node.StorageKey != *cmd.ExpectedStorageKey {
-		return domainnode.Node{}, fmt.Errorf("%w: file content changed; read the file again", repository.ErrConflict)
+		return domainnode.Node{}, errFileContentChanged
 	}
 
 	extWithDot := ""
@@ -328,6 +333,9 @@ func (u *DirectoryUseCase) UpdateFileContent(
 		// 提交回执丢失时，新对象可能已被引用，不能立即删除。
 		if !errors.Is(err, errFileStorageCommitUnknown) {
 			_ = store.Delete(ctx, newStorageKey)
+			if cmd.ExpectedStorageKey != nil && errors.Is(err, repository.ErrConflict) {
+				return domainnode.Node{}, errFileContentChanged
+			}
 		}
 		return domainnode.Node{}, fmt.Errorf("replace file storage: %w", err)
 	}
@@ -336,11 +344,7 @@ func (u *DirectoryUseCase) UpdateFileContent(
 		_ = store.Delete(ctx, oldKey)
 	}
 
-	updated, err := u.nodes.findNodeView(ctx, cmd.NodeID, cmd.LibraryID)
-	if err != nil {
-		return domainnode.Node{}, err
-	}
-
+	// 存储绑定已经提交。即使随后读取失败，也只记录这次实际发生的写入。
 	_ = u.writeAudit(ctx, cmd.Actor, "directory.file_content.update", true, map[string]any{
 		"library_id":      cmd.LibraryID,
 		"node_id":         cmd.NodeID,
@@ -356,7 +360,12 @@ func (u *DirectoryUseCase) UpdateFileContent(
 		"node_id", cmd.NodeID,
 		"size", cmd.FileSize,
 	)
-	return updated, nil
+	updated, err := u.nodes.findNodeView(ctx, cmd.NodeID, cmd.LibraryID)
+	// 另一窗口可能已替换或删除本次版本。不能用表示未提交的 409/404，也不能清理新对象。
+	if cmd.ExpectedStorageKey != nil && (err != nil || updated.StorageKey != newStorageKey) {
+		return domainnode.Node{}, errFileContentReceiptUnknown
+	}
+	return updated, err
 }
 
 func normalizePositiveNodeIDs(nodeIDs []uint64) []uint64 {
