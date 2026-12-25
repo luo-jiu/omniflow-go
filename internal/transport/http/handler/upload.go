@@ -9,9 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// UploadHandler 暴露直传 MinIO 流程的端点：init / parts/sign / parts(GET) / renew / complete / complete/status / abort。
-// 鉴权由 actorFromContext 注入；usecase 层做 actor 与 session.actor 一致性校验，
-// 不一致 / 不存在统一返回 404 防 uploadId 枚举，过期返回 410 Gone（参考 result.HandleUseCaseError 映射）。
+// UploadHandler 处理直传会话和新建空文件。用例层核对当前身份、权限和操作归属。
+// 按 uploadId 访问其他账号的直传会话与访问不存在的会话均返回 404。
 type UploadHandler struct {
 	uc *usecase.UploadSessionUseCase
 }

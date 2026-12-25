@@ -18,6 +18,38 @@ func registryConfig(endpoint string) *config.StorageConfig {
 	}
 }
 
+func TestRegistryExactSelectionAfterReload(t *testing.T) {
+	registry := NewStorageRegistry()
+	t.Cleanup(registry.Close)
+	factory := func(string, config.ProviderConfig) (ObjectStorage, func(), error) {
+		return &struct{ ObjectStorage }{}, nil, nil
+	}
+	cfg := registryConfig("original.invalid")
+	if _, err := registry.Reload(cfg, factory); err != nil {
+		t.Fatal(err)
+	}
+	if store, err := registry.GetExact("test"); err != nil || store == nil {
+		t.Fatalf("missing original selection: %v", err)
+	}
+	replacement := &config.StorageConfig{
+		DefaultProvider: "Other",
+		Providers: map[string]config.ProviderConfig{
+			"Other": {Type: "test", Endpoint: "other.invalid", Bucket: "other"},
+		},
+	}
+	if _, err := registry.Reload(replacement, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, alias := range []string{"test", "other"} {
+		if _, err := registry.GetExact(alias); !errors.Is(err, ErrProviderUnknown) {
+			t.Fatalf("exact lookup accepted %q after reload: %v", alias, err)
+		}
+		if _, err := registry.Get(alias); err != nil {
+			t.Fatalf("legacy lookup rejected %q: %v", alias, err)
+		}
+	}
+}
+
 func TestRegistryReusesSuccessfulFactory(t *testing.T) {
 	registry := NewStorageRegistry()
 	first := registryConfig("first.invalid")

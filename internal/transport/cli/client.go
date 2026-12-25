@@ -1147,6 +1147,46 @@ func withDryRunQuery(query url.Values, dryRun bool) url.Values {
 	return query
 }
 
+func (c *Client) newJSONRequest(
+	ctx context.Context,
+	method string,
+	apiPath string,
+	query url.Values,
+	body any,
+	needAuth bool,
+) (*http.Request, error) {
+	endpoint := c.baseURL + apiPath
+	if len(query) > 0 {
+		endpoint = endpoint + "?" + query.Encode()
+	}
+
+	var bodyReader io.Reader
+	if body != nil {
+		payload, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("encode request body: %w", err)
+		}
+		bodyReader = bytes.NewReader(payload)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	if needAuth {
+		if err := c.authenticateAPIRequest(req, apiPath); err != nil {
+			return nil, err
+		}
+	}
+	return req, nil
+}
+
 func (c *Client) doJSON(
 	ctx context.Context,
 	method string,
@@ -1158,34 +1198,9 @@ func (c *Client) doJSON(
 ) error {
 	ctx, release := c.sessionContext(ctx)
 	defer release()
-	endpoint := c.baseURL + apiPath
-	if len(query) > 0 {
-		endpoint = endpoint + "?" + query.Encode()
-	}
-
-	var bodyReader io.Reader
-	if body != nil {
-		payload, err := json.Marshal(body)
-		if err != nil {
-			return fmt.Errorf("encode request body: %w", err)
-		}
-		bodyReader = bytes.NewReader(payload)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
+	req, err := c.newJSONRequest(ctx, method, apiPath, query, body, needAuth)
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
-	}
-
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	if needAuth {
-		if err := c.authenticateAPIRequest(req, apiPath); err != nil {
-			return err
-		}
+		return err
 	}
 
 	resp, err := c.httpClient.Do(req)

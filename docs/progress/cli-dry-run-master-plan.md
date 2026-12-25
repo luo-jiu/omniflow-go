@@ -2,6 +2,8 @@
 
 先用 `./bin/of help <域> <命令>` 确认命令是否声明 `--dry-run`。**`of upload file` 与 `of auth login` 没有预演，不能用真实上传或登录验证预演。** `auth logout` 支持预演，预演不清除本地会话，此命令没有 `--json`。
 
+`of fs create-file --dry-run` 使用 `POST /api/v1/nodes/empty-file?dryRun=true`，执行时不带查询串。两次请求使用相同的账号、权限、操作号和目标参数。预演返回 `X-Omniflow-Dry-Run: true`，响应数据包含 `dryRun=true` 和 `result`。CLI 核对标记后输出 `state=validated`、`replayed=false`，不含节点。预演不上传对象、不提交节点或回执，失败时不转为执行或查回。`of fs create-id` 仅在本地生成操作号，`of fs create-status` 以相同请求体调用 `POST /api/v1/nodes/empty-file/status` 只读核对。两者均不接收 `--dry-run`。参见[命令示例](../architecture/cli-minimal-quickstart.md#新建空文件与查回)及[回执测试](../../internal/transport/cli/command_fs_create_file_test.go)。
+
 ## 三种需要分别核对的行为
 
 1. **CLI 到 HTTP**　支持预演的远端写命令透传 `dryRun=true`，保持权限、目标、版本和输入一致。真实执行才允许提交。[传输对照测试](../../internal/transport/cli/dry_run_contract_test.go)在假服务比较两次请求并拒绝写入，不能证明生产服务已回滚。

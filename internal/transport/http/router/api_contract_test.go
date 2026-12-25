@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// TestAPIRouteInventory 以 Gin 注册结果核对直传协议。未注册的路径也可能被鉴权中间件拦截，
+// TestAPIRouteInventory 以 Gin 注册结果核对直传和空文件协议。未注册的路径也可能被鉴权中间件拦截，
 // 因此不能用未登录请求得到 401 来证明某个方法和路径存在。
 func TestAPIRouteInventory(t *testing.T) {
 	engine := newTestEngine().(*gin.Engine)
@@ -32,6 +32,8 @@ func TestAPIRouteInventory(t *testing.T) {
 	t.Logf("/api/v1 方法与路径共 %d 项\n%s", len(routes), strings.Join(routes, "\n"))
 
 	for _, key := range []string{
+		"POST /api/v1/nodes/empty-file",
+		"POST /api/v1/nodes/empty-file/status",
 		"POST /api/v1/upload/init",
 		"POST /api/v1/upload/parts/sign",
 		"GET /api/v1/upload/parts",
@@ -41,7 +43,7 @@ func TestAPIRouteInventory(t *testing.T) {
 		"DELETE /api/v1/upload/:uploadId",
 	} {
 		if !slices.Contains(routes, key) {
-			t.Errorf("直传协议缺少 %s", key)
+			t.Errorf("上传或空文件协议缺少 %s", key)
 		}
 	}
 }

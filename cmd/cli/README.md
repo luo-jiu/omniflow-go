@@ -68,7 +68,7 @@
   - `of help <domain> <command>` 看 usage + flags。
   - `of help <domain> <command> --examples` 看完整示例。
 - 文件系统命令分层组织：
-  - 节点操作：`mkdir` / `rename` / `configure` / `mv` / `rm`
+  - 节点操作：`mkdir` / `create-id` / `create-file` / `create-status` / `rename` / `configure` / `mv` / `rm`
   - 归档操作：`archive batch-set-built-in-type`
   - 回收站操作：`recycle ls|clear|restore|hard`
   - 路径工具：`path resolve`
@@ -149,4 +149,6 @@ of fs configure --node-id 123 --built-in-type COMIC --archive-mode 1 \
 
 后台复制使用 `fs cp --async --json`，也可传 `--operation-id <uuid>` 重放同一操作。用 `fs copy-tasks [--operation-id <uuid>|--visible-only] --json` 查询进度和最终副本。
 
-`of fs write --library-id 3 --node-id 9 --file ./notes.txt --dry-run --json` 验证既有文件保存，去掉 `--dry-run` 执行；`--expected-storage-key` 可指定节点详情中的版本条件。新文件使用上传命令。详见 [条件写入契约](../../docs/architecture/conditional-file-write.md)。
+`of fs create-id` 离线生成一次新建空文件所需的操作号。先保存操作号，再用 `of fs create-file --library-id 3 --parent-id 9 --name notes.md --storage-provider local-minio --operation-id <id> --dry-run --json` 预演，去掉 `--dry-run` 执行。同名会返回冲突。结果未明时，在同一服务端和账号下用 `of fs create-status` 带上原执行参数核对。保留原操作号，勿换号重试。仅 `state=committed` 确认已创建，回执记录创建时的快照。详见[新建空文件与查回](../../docs/architecture/cli-minimal-quickstart.md#新建空文件与查回)。
+
+`of fs write --library-id 3 --node-id 9 --file ./notes.txt --dry-run --json` 验证既有文件保存，去掉 `--dry-run` 执行；`--expected-storage-key` 可指定节点详情中的版本条件。上传本地内容用 `of upload file`。详见 [条件写入契约](../../docs/architecture/conditional-file-write.md)。

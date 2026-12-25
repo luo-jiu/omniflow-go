@@ -60,6 +60,9 @@ type CompletedPart struct {
 
 // Complete 完成上传：认领 operation → 完成/确认对象 → 在同一 DB 事务中创建 node 并写完成回执。
 func (u *UploadSessionUseCase) Complete(ctx context.Context, cmd CompleteUploadSessionCommand) (domainnode.Node, error) {
+	if strings.HasPrefix(strings.TrimSpace(cmd.UploadID), emptyFileSessionPrefix) {
+		return domainnode.Node{}, ErrNotFound
+	}
 	operationID, err := normalizeUploadClientOperationID(cmd.UploadID, cmd.ClientOperationID)
 	if err != nil {
 		return domainnode.Node{}, err
@@ -241,6 +244,9 @@ func (u *UploadSessionUseCase) ReconcileCompletion(
 			return UploadCompletionStatusResult{State: UploadCompletionStateUnknown}, nil
 		}
 		return UploadCompletionStatusResult{}, err
+	}
+	if strings.HasPrefix(session.ID, emptyFileSessionPrefix) {
+		return UploadCompletionStatusResult{State: UploadCompletionStateUnknown}, nil
 	}
 	if err := u.authorize(ctx, act, session.LibraryID, authz.ActionRead); err != nil {
 		return UploadCompletionStatusResult{}, err

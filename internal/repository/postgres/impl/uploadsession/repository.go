@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	domain "omniflow-go/internal/domain/uploadsession"
@@ -40,6 +41,20 @@ func (r *UploadSessionRepository) dbWithContext(ctx context.Context) *gorm.DB {
 
 func (r *UploadSessionRepository) query(ctx context.Context) *pgquery.Query {
 	return pgquery.Use(r.dbWithContext(ctx))
+}
+
+// LockEmptyFileOperation 在首条回执出现前就按账号与操作号串行化新建和查询。
+// 必须在事务开始时调用。等待锁前取得的快照可能还没有回执，拿到锁后需用新快照查询。
+func (r *UploadSessionRepository) LockEmptyFileOperation(ctx context.Context, actorID, operationID string) error {
+	db := r.dbWithContext(ctx)
+	if _, ok := db.Statement.ConnPool.(gorm.TxCommitter); !ok {
+		return gorm.ErrInvalidTransaction
+	}
+	if err := db.Exec("SET TRANSACTION ISOLATION LEVEL READ COMMITTED").Error; err != nil {
+		return err
+	}
+	scope := fmt.Sprintf("upload:empty:%d:%s:%s", len(actorID), actorID, operationID)
+	return db.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", scope).Error
 }
 
 // Create 校验父目录归属并新建待完成的上传会话。

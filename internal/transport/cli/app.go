@@ -314,6 +314,38 @@ func (a *App) buildCommandTree() *command {
 		},
 		Run: a.runFSMkdir,
 	}
+	fs.Children["create-id"] = &command{
+		Name: "create-id", Summary: "help.fs.create-id.summary",
+		Usage:    "of fs create-id [--json]",
+		Flags:    []commandFlag{{"--json", "help.flag.json"}},
+		Examples: []string{"of fs create-id"},
+		Run:      a.runFSCreateID,
+	}
+	createFlags := []commandFlag{
+		{"--library-id <id>", "help.flag.requiredLibraryID"},
+		{"--parent-id <id>", "help.flag.targetParentFolderID"},
+		{"--name <name>", "help.flag.fullFileName"},
+		{"--storage-provider <alias>", "help.flag.targetProvider"},
+		{"--operation-id <id>", "help.flag.createOperationID"},
+		{"--base-url <url>", "help.flag.baseURL"},
+		{"--json", "help.flag.json"},
+	}
+	const createUsage = " --library-id <id> --parent-id <id> --name <name> --storage-provider <alias> --operation-id <id> [--base-url <url>] [--json]"
+	const createExample = " --library-id 3 --parent-id 9 --name notes.md --storage-provider local-minio --operation-id <id>"
+	fs.Children["create-file"] = &command{
+		Name: "create-file", Summary: "help.fs.create-file.summary",
+		Usage:    "of fs create-file" + createUsage + " [--dry-run]",
+		Flags:    append(createFlags, commandFlag{"--dry-run", "help.flag.dryRun"}),
+		Examples: []string{"of fs create-id", "of fs create-file" + createExample + " --dry-run --json"},
+		Run:      func(args []string) error { return a.runFSEmptyFile(args, false) },
+	}
+	fs.Children["create-status"] = &command{
+		Name: "create-status", Summary: "help.fs.create-status.summary",
+		Usage:    "of fs create-status" + createUsage,
+		Flags:    createFlags,
+		Examples: []string{"of fs create-status" + createExample + " --json"},
+		Run:      func(args []string) error { return a.runFSEmptyFile(args, true) },
+	}
 	fs.Children["read"] = &command{
 		Name: "read", Summary: "help.fs.read.summary",
 		Usage: "of fs read --library-id <id> (--node-id <id>|--path </a/file.md>) [--base-url <url>] [--json]",

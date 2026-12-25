@@ -26,6 +26,7 @@ var previewInputs = map[string]string{
 	"fs archive batch-set-built-in-type": "--node-id 9",
 	"fs configure":                       "--node-id 9 --archive-mode 0",
 	"fs cp":                              "--library-id 42 --node-id 9 --parent-id 11",
+	"fs create-file":                     emptyArgs,
 	"fs mkdir":                           "--library-id 42 --name fixture",
 	"fs mv":                              "--library-id 42 --node-id 9 --new-parent-id 11",
 	"fs recycle clear":                   "--library-id 42",

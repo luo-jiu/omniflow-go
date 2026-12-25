@@ -8,7 +8,7 @@
 GOCACHE=/tmp/go-build go test -count=1 -v -run '^TestAPI(RouteInventory|AnonymousRequests|ContentCredential)$' ./internal/transport/http/router
 ```
 
-[路由契约测试](../../internal/transport/http/router/api_contract_test.go)通过 [Gin 装配入口](../../internal/transport/http/router/router.go)读取 `/api/v1`，按方法和路径分别计数，含 HEAD 和 OPTIONS，排除独立的 `/healthz`。测试核对直传协议、已移除入口、未登录响应和正文凭证。路由注册不能证明业务实现、日志覆盖率或生产部署状态。[早期日志验收](api-full-progress-report.md)仅代表当时批次。
+[路由契约测试](../../internal/transport/http/router/api_contract_test.go)通过 [Gin 装配入口](../../internal/transport/http/router/router.go)读取 `/api/v1`，按方法和路径分别计数，含 HEAD 和 OPTIONS，排除独立的 `/healthz`。测试核对直传和新建空文件协议、已移除入口、未登录响应和正文凭证。路由注册不能证明业务实现、日志覆盖率或生产部署状态。[早期日志验收](api-full-progress-report.md)仅代表当时批次。
 
 ## 2. 保留契约
 
@@ -41,6 +41,7 @@ GOCACHE=/tmp/go-build go test -count=1 -v -run '^TestAPI(RouteInventory|Anonymou
 
 ### 文件访问与原地保存
 
+- [新建空文件](../architecture/empty-file-create.md)使用 `POST /api/v1/nodes/empty-file`。结果不明时向同一路径的 `/status` 子路径 POST 原请求体核对，禁止按文件名判定、覆盖或删除。
 - `directory/link`、`directory/links/batch` 为资料库文件签发同源短时链接。正文 GET、HEAD 支持 Range、ETag 和条件读取。凭证受过期时间和服务进程生命周期限制，访问时复核库权限和锁定版本，重锁后终止在途读取。链接与正文禁止缓存。见[正文测试](../../internal/transport/http/handler/directory_stream_test.go)。
 - `files/link` 和 `files/upload` 仅处理公用对象，拒绝资料库命名空间和已登记的资料库对象键。头像只签发和清理本人头像命名空间内未登记到资料库的对象，保留历史外部头像 URL。
 - `PUT /api/v1/nodes/:nodeId/content` 保留节点 ID、目录和文件名。首次写入可指定 `storageProvider`，已有绑定沿用原 provider。需要防止覆盖并发修改时走[条件保存](../architecture/conditional-file-write.md)，带 `expectedStorageKey`。

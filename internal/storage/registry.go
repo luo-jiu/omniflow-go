@@ -76,6 +76,18 @@ func (r *StorageRegistry) ProviderConfigByAlias(alias string) (config.ProviderCo
 	return matchedCfg, matchedAlias, true
 }
 
+// GetExact 只接受选定的别名，防止新建文件在配置变化后误用历史兼容匹配。
+func (r *StorageRegistry) GetExact(alias string) (ObjectStorage, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	store := r.providers[alias]
+	if store == nil {
+		return nil, fmt.Errorf("%w: %s", ErrProviderUnknown, alias)
+	}
+	return store, nil
+}
+
 // Get 获取指定别名的 provider。依次尝试：精确别名、大小写不敏感别名、按 provider 类型匹配。
 // 按类型匹配是为了兼容 storage_objects.provider 列存储的是标准类型值（如 MINIO）而非别名。
 func (r *StorageRegistry) Get(alias string) (ObjectStorage, error) {

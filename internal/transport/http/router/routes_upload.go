@@ -6,9 +6,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// registerUploadRoutes 挂载直传 MinIO 流程端点。
-// 与 proxy 时代不同，所有字节流量直接打到 MinIO，后端只编排 init/sign/complete/abort/renew。
+// registerUploadRoutes 挂载独立的空文件操作与直传会话端点。
 func registerUploadRoutes(api *gin.RouterGroup, h *handler.UploadHandler) {
+	api.POST("/nodes/empty-file", h.CreateEmptyFile)
+	api.POST("/nodes/empty-file/status", h.ReconcileEmptyFile)
+
 	g := api.Group("/upload")
 	g.POST("/init", h.Init)
 	g.POST("/parts/sign", h.SignParts)

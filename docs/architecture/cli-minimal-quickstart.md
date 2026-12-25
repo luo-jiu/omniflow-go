@@ -80,7 +80,7 @@ of fs browse --library-id 3 --mode node --node-id 88 --include-covers --json
 - 支持基础健康检查
 - 支持资料库列表
 - 支持文件树查询（children/search）
-- 支持文件树基础写操作（mkdir/rename/mv/rm）与回收站管理
+- 支持文件树基础写操作（mkdir/create-file/rename/mv/rm）与回收站管理
 - 支持浏览器文件映射管理（list/resolve/create/update/delete）
 - 支持资源监测样本采集
 
@@ -195,6 +195,31 @@ of fs sort --library-id 3 --parent-path '/测试/图片' --by createdAt --direct
 ```
 
 结果包含 `libraryId`、`parentId`、参与排序的项数 `sortedCount` 与位置改变的项数 `changedCount`。确认后去掉 `--dry-run` 执行，再用 `fs ls` 核对顺序。收到 HTTP 409 时，先重新列出目录并选择连续项。请求结果不明时也请先核对当前顺序，避免直接重试。
+
+## 新建空文件与查回
+
+先核对目标资料库、父目录 ID 和存储别名。每次新建只运行一次 `of fs create-id`，离线生成操作号。普通输出可直接保存，`--json` 输出字段为 `clientOperationId`。请把操作号、服务端、账号和原参数一起保留到结果确认，CLI 不会在重启后自动续发。
+
+```bash
+operation_id="$(of fs create-id)"
+printf '%s\n' "$operation_id"
+of fs create-file --library-id 3 --parent-id 9 --name notes.md --storage-provider local-minio --operation-id "$operation_id" --dry-run --json
+```
+
+`--name` 填完整文件名。后缀拆分与桌面端一致，`.env` 保留原名，`draft.v1.MD` 拆成 `draft.v1` 与 `MD`。新建空文本文件采用 `text/plain; charset=utf-8`，同名会报冲突。预演只验证，成功返回 `state=validated`。确认后用原操作号执行。若中断或未确认结果，请先执行下方查询命令。
+
+```bash
+of fs create-file --library-id 3 --parent-id 9 --name notes.md --storage-provider local-minio --operation-id "$operation_id" --json
+of fs create-status --library-id 3 --parent-id 9 --name notes.md --storage-provider local-minio --operation-id "$operation_id" --json
+```
+
+两条命令都可显式指定同一 `--base-url`。查询成功退出只表示取到了状态。脚本应同时检查 `state` 和 `replayed`。
+
+- `committed` 表示这次创建已提交。首次执行返回 `replayed=false`，已提交操作的重放和查回返回 `true`。回执中的 `node` 是创建时快照，之后可能已改写、移动或回收。需要当前文本时，请用 `of fs read --library-id 3 --node-id <回执中的节点ID> --json` 单独核对。
+- `uncommitted` 仅表示查询时尚无回执。查询可能先于在途请求。再次核对仍无记录且需要重试时，沿用原账号、服务端、操作号和所有参数执行。禁止换号重投，也不要凭同名节点判断归属。
+- `unknown` 表示已超出安全重试窗口且查不到回执。请停止重试并人工核对。首次提交的操作号有效期为 24 小时，服务端允许时钟快 5 分钟，已提交回执按 7 天保留。操作号不能替代授权，跨账号或切换服务端后不能据此认领原操作。
+
+执行超时、中断、响应异常或服务端错误时，CLI 至多用原客户端再查询一次。仍未确认时以非零状态退出，诊断和原操作号写入标准错误，`--json` 的标准输出留空。已撤销授权时停止核对。旧服务缺少专用接口时直接报错，CLI 不会自动重建、写空内容或删除节点。
 
 ## 读取与保存库内文本
 
